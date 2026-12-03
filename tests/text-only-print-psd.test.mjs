@@ -29,7 +29,7 @@ function harness() {
 }
 test("editable text-only PSD includes overlay, text values and saved rotation", async () => {
   const { ctx, output } = harness();
-  await ctx.downloadPsd({ orderName: "Test", productTitle: "Lamp", config: { photoFields: [] },
+  await ctx.downloadPsd({ orderName: "Test", productTitle: "Lamp", config: null, giftConfig: { photoFields: [] },
     attributes: [{ key: "_Cartwala Design JSON", value: JSON.stringify(design) }] });
   const decoded = readPsd(output(), { skipLayerImageData: true, skipCompositeImageData: true });
   assert.deepEqual(decoded.children.map(l => l.name), ["Template / Overlay", "Name", "Date"]);

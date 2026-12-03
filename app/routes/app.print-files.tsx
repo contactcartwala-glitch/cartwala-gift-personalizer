@@ -27,6 +27,7 @@ type PrintItem = {
   quantity: number;
   attributes: Attribute[];
   config: unknown;
+  giftConfig?: unknown;
   cartwalaPhotoPrint?: boolean;
 };
 type PhotoDesign = {
@@ -94,7 +95,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       loadError = "The app has not been granted read_orders. Deploy the Shopify app configuration, then reopen the app and approve the updated permissions.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
+ query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -145,6 +146,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         quantity: line.quantity || 1,
         attributes,
         config: line.product?.metafield?.jsonValue || null,
+        giftConfig: line.product?.giftConfig?.jsonValue,
         ...(isPhotoPrint ? { cartwalaPhotoPrint: true } : {}),
       });
     }
@@ -705,7 +707,7 @@ async function downloadPsd(item: PrintItem) {
     )
   )
     return;
-  const textOnly = hasExactTextArtwork(saved.design, saved.exact, item.config);
+  const textOnly = hasExactTextArtwork(saved.design, saved.exact, item.giftConfig ?? item.config);
   if (textOnly) {
     for (const font of saved.design.fonts ?? []) {
       if (!saved.design.t.some((t) => t.v.trim() && t.f === font.name)) continue;
@@ -954,7 +956,7 @@ export default function PrintFilesPage() {
               const albumProblem = isAlbum ? albumPrintProblem(albumPages, attributes) : "";
               const missing = missingPhotos(design, attributes);
               const hasSource = design.p.length > 0 && missing.length === 0;
-              const psdReady = hasSource || hasExactTextArtwork(design, exact, item.config);
+              const psdReady = hasSource || hasExactTextArtwork(design, exact, item.giftConfig ?? item.config);
               const complete = hasPrintContent(design) && missing.length === 0;
               const hasPreview = printSourceUrl(attributes["_Personalised Preview"]);
               const previewOnly = (!exact || !complete) && hasPreview;
