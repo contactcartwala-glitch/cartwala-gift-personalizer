@@ -28,9 +28,11 @@ type PrintItem = {
   attributes: Attribute[];
   config: unknown;
   giftConfig?: unknown;
+  lightingGift?: boolean;
   cartwalaPhotoPrint?: boolean;
 };
 type PhotoDesign = {
+  treatment?: string;
   i: string;
   l: string;
   x: number;
@@ -95,7 +97,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       loadError = "The app has not been granted read_orders. Deploy the Shopify app configuration, then reopen the app and approve the updated permissions.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
+ query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix lightingGift: inCollection(id: "gid://shopify/Collection/509005627577") metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -147,6 +149,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         attributes,
         config: line.product?.metafield?.jsonValue || null,
         giftConfig: line.product?.giftConfig?.jsonValue,
+        lightingGift: session.shop === CARTWALA_SHOP && line.product?.lightingGift === true,
         ...(isPhotoPrint ? { cartwalaPhotoPrint: true } : {}),
       });
     }
@@ -324,6 +327,38 @@ function hasExactTextArtwork(design: Design, exact: boolean, config: unknown) {
   return populated.length > 0 && populated.every((t) =>
     [t.x, t.y, t.z, t.a ?? 0].every(Number.isFinite) && t.z > 0 &&
     (!t.b || (Number.isFinite(t.w) && t.w > 0 && Number.isFinite(t.h) && t.h > 0)));
+}
+function lightingOriginals(design: Design, exact: boolean, attributes: Record<string, string>) {
+  // Gift checkout stores the untouched upload under Original and the print input under Source.
+  // Legacy restored drafts can reuse the processed file for both when their original was lost.
+  const savedFields = new Map(design.p.map((photo) => [String(photo.i), photo]));
+  const ids = exact ? [...savedFields.keys()] : new Set([...savedFields.keys(), ...Object.keys(attributes)
+    .filter((key) => key.startsWith("_Cartwala Original "))
+    .map((key) => key.slice("_Cartwala Original ".length))]);
+  return [...ids].map((id, index) => {
+    const photo = savedFields.get(id);
+    const original = attributes[`_Cartwala Original ${id}`];
+    const source = attributes[`_Cartwala Source ${id}`];
+    const assetIdentity = (url: string) => {
+      try { const parsed = new URL(url); return parsed.origin + parsed.pathname; }
+      catch { return ""; }
+    };
+    const ambiguous = source && assetIdentity(source) === assetIdentity(original) &&
+      !(exact && photo?.treatment === "printed");
+    return { id, label: photo?.l || `Photo ${index + 1}`,
+      url: printSourceUrl(original) && !ambiguous ? original : "" };
+  });
+}
+async function downloadLightingImage(url: string, name: string) {
+  const response = await fetch(assetUrl(url));
+  if (!response.ok) throw new Error("The saved image could not be downloaded.");
+  const blob = await response.blob();
+  const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const prefix = (...bytes: number[]) => bytes.every((byte, i) => header[i] === byte);
+  const extension = prefix(137,80,78,71,13,10,26,10) ? "png" : prefix(255,216,255) ? "jpg" :
+    prefix(82,73,70,70) && String.fromCharCode(...header.slice(8)) === "WEBP" ? "webp" : "";
+  if (!extension) throw new Error("The saved file is not a supported image.");
+  await downloadBlob(blob, `${name}.${extension}`);
 }
 const documentSize = (r: string, productTitle = "") => {
   if (/\bmug\b/i.test(productTitle))
@@ -960,6 +995,7 @@ export default function PrintFilesPage() {
               const complete = hasPrintContent(design) && missing.length === 0;
               const hasPreview = printSourceUrl(attributes["_Personalised Preview"]);
               const previewOnly = (!exact || !complete) && hasPreview;
+              const originals = item.lightingGift ? lightingOriginals(design, exact, attributes) : [];
               const pk = `${item.lineItemId}:png`,
                 sk = `${item.lineItemId}:psd`;
               return (
@@ -1013,7 +1049,20 @@ export default function PrintFilesPage() {
                     </details>
                   </> : <>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    <button
+                    {item.lightingGift && <>
+                      {hasPreview ? <button type="button" disabled={Boolean(working)}
+                        onClick={() => run(`${item.lineItemId}:preview`, () => downloadLightingImage(
+                          attributes["_Personalised Preview"], `${safeFile(item.orderName + "-" + item.productTitle)}-saved-preview`))}>
+                        Download Saved Preview
+                      </button> : <span>Saved preview unavailable</span>}
+                      {originals.map((photo, index) => photo.url ?
+                        <button type="button" key={photo.id} disabled={Boolean(working)}
+                          onClick={() => run(`${item.lineItemId}:original:${photo.id}`, () => downloadLightingImage(
+                            photo.url, `${safeFile(item.orderName + "-" + item.productTitle)}-original-${index + 1}`))}>
+                          Download Original Photo · {photo.label}
+                        </button> : <span key={photo.id}>Original photo unavailable · {photo.label}</span>)}
+                    </>}
+                    {(!item.lightingGift || !previewOnly) && <button
                       type="button"
                       onClick={() => run(pk, () => downloadPng(item))}
                       disabled={Boolean(working) || (!complete && !hasPreview)}
@@ -1028,7 +1077,7 @@ export default function PrintFilesPage() {
                       }}
                     >
                       {working === pk ? "Generating PNG…" : previewOnly ? "Download Saved Preview" : "Download PNG"}
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       onClick={() => run(sk, () => downloadPsd(item))}
