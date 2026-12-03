@@ -58,6 +58,7 @@ type TextDesign = {
   a?: number;
 };
 type Design = {
+  fonts?: { name: string; url: string }[];
   v: number;
   r: string;
   o: string;
@@ -313,6 +314,15 @@ const missingPhotos = (design: Design, attributes: Record<string, string>) =>
   design.p.filter((photo) => !sourceFor(attributes, photo));
 const hasPrintContent = (design: Design) =>
   design.p.length > 0 || design.t.some((text) => text.v.trim());
+function hasExactTextArtwork(design: Design, exact: boolean, config: unknown) {
+  if (!exact || design.p.length || !config || typeof config !== "object") return false;
+  if (!("photoFields" in config) || !Array.isArray(config.photoFields) || config.photoFields.length) return false;
+  if ("overlayUrl" in config && config.overlayUrl && !design.o) return false;
+  const populated = design.t.filter((t) => typeof t?.v === "string" && t.v.trim());
+  return populated.length > 0 && populated.every((t) =>
+    [t.x, t.y, t.z, t.a ?? 0].every(Number.isFinite) && t.z > 0 &&
+    (!t.b || (Number.isFinite(t.w) && t.w > 0 && Number.isFinite(t.h) && t.h > 0)));
+}
 const documentSize = (r: string, productTitle = "") => {
   if (/\bmug\b/i.test(productTitle))
     return { width: 2550, height: 1050 };
@@ -558,6 +568,30 @@ const psdTextLayer = (t: TextDesign, width: number, height: number) => {
     },
   };
 };
+function exactTextLayer(t: TextDesign, width: number, height: number) {
+  const canvas = textCanvas(t, width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Print canvas is unavailable.");
+  const { size, family, alignment, boxWidth } = textLayout(ctx, t, width, height);
+  ctx.font = `700 ${size}px "${family}", sans-serif`;
+  ctx.textBaseline = "middle";
+  const baseline = -ctx.measureText(t.v).alphabeticBaseline;
+  const align = t.b ? alignment : "center";
+  const offset = align === "left" ? -boxWidth / 2 : align === "right" ? boxWidth / 2 : 0;
+  const angle = (t.a ?? 0) * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return {
+    name: t.l || "Text", canvas,
+    text: {
+      text: t.v, shapeType: "point" as const, pointBase: [0, 0],
+      transform: [cos, sin, -sin, cos,
+        width * t.x / 100 + offset * cos - baseline * sin,
+        height * t.y / 100 + offset * sin + baseline * cos],
+      style: { font: { name: family }, fauxBold: true, fontSize: size * 72 / 300, fillColor: hexColor(t.c) },
+      paragraphStyle: { justification: align },
+    },
+  };
+}
 async function buildPrint(item: PrintItem, keepLayers = true) {
   const { design, exact, attributes } = getDesign(item);
   const missing = missingPhotos(design, attributes);
@@ -671,15 +705,23 @@ async function downloadPsd(item: PrintItem) {
     )
   )
     return;
+  const textOnly = hasExactTextArtwork(saved.design, saved.exact, item.config);
+  if (textOnly) {
+    for (const font of saved.design.fonts ?? []) {
+      if (!saved.design.t.some((t) => t.v.trim() && t.f === font.name)) continue;
+      const face = new FontFace(font.name, `url("${assetUrl(font.url)}")`);
+      document.fonts.add(await face.load());
+    }
+  }
   const p = await buildPrint(item);
-  if (!p.photoLayers.length)
+  if (!p.photoLayers.length && !textOnly)
     throw new Error(
       "Source photo is missing for this order. A layered PSD cannot be created from the flattened preview alone.",
     );
   const { writePsd } = await import("ag-psd");
   const textLayers = p.design.t
     .filter((t) => t.v.trim())
-    .map((t) => psdTextLayer(t, p.width, p.height));
+    .map((t) => textOnly ? exactTextLayer(t, p.width, p.height) : psdTextLayer(t, p.width, p.height));
   const photoLayers = p.photoLayers.map((l) => ({
     name: l.name,
     canvas: l.canvas,
@@ -736,7 +778,7 @@ async function downloadPsd(item: PrintItem) {
       },
       children,
     } as any,
-    { invalidateTextLayers: true } as any,
+    { invalidateTextLayers: true, trimImageData: textOnly } as any,
   );
   const view =
       bytes instanceof Uint8Array
@@ -912,6 +954,7 @@ export default function PrintFilesPage() {
               const albumProblem = isAlbum ? albumPrintProblem(albumPages, attributes) : "";
               const missing = missingPhotos(design, attributes);
               const hasSource = design.p.length > 0 && missing.length === 0;
+              const psdReady = hasSource || hasExactTextArtwork(design, exact, item.config);
               const complete = hasPrintContent(design) && missing.length === 0;
               const hasPreview = printSourceUrl(attributes["_Personalised Preview"]);
               const previewOnly = (!exact || !complete) && hasPreview;
@@ -937,7 +980,7 @@ export default function PrintFilesPage() {
                     Qty {item.quantity} ·{" "}
                     {isAlbum
                       ? albumProblem || `${albumPages.length} album print pages ready · Covers included`
-                      : exact && complete
+                      : exact && complete && psdReady
                       ? "Layer data ready"
                       : hasSource ? "Recovery PSD only — check layout before printing" : "Original photos missing — print export unavailable"}
                     {!isAlbum && missing.length > 0 ? ` (${missing.length}/${design.p.length})` : ""}
@@ -987,7 +1030,7 @@ export default function PrintFilesPage() {
                     <button
                       type="button"
                       onClick={() => run(sk, () => downloadPsd(item))}
-                      disabled={Boolean(working) || !hasSource}
+                      disabled={Boolean(working) || !psdReady}
                       style={{
                         background: "#111",
                         color: "white",
@@ -996,7 +1039,7 @@ export default function PrintFilesPage() {
                         padding: "11px 18px",
                         fontWeight: 700,
                         cursor: "pointer",
-                        opacity: !hasSource ? 0.45 : 1,
+                        opacity: !psdReady ? 0.45 : 1,
                       }}
                     >
                       {working === sk ? "Generating PSD…" : "Download PSD"}
