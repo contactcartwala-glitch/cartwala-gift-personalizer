@@ -267,3 +267,49 @@
 }
 
 .cwsp-editor-dialog [data-status]:empty {display:none}
+
+.cwsp-card-picture,.cwsp-product-scene {
+  position:relative;display:grid;place-items:center;isolation:isolate;width:100%;aspect-ratio:4/3;
+  overflow:hidden;background:#a8bfca var(--cwsp-scene) center center / cover no-repeat;
+}
+.cwsp .cwsp-card-picture {height:auto;padding:6% 9% 8%}
+.cwsp-card-picture .cwsp-bound,.cwsp-product-scene .cwsp-bound {
+  max-width:96%;transform:perspective(1050px) rotateY(-6deg) rotateZ(-2deg);filter:drop-shadow(7px 10px 8px #2e27274a);
+}
+.cwsp-card-picture canvas {width:100%;height:auto;max-height:none}
+.cwsp .cwsp-card strong {font-size:.8rem;padding:.3rem .6rem;color:var(--cwsp-ink);line-height:1.2}
+.cwsp .cwsp-card-action {display:block;width:100%;padding:.55rem;text-align:center;background:#e35d00;color:white;font-weight:700}
+.cwsp .cwsp-product-picture {padding:0;background:white}
+.cwsp-product-scene {border-radius:8px;padding:5% 9% 6%}
+.cwsp-product-scene .cwsp-product-book {margin:0}
+.cwsp-product-scene .cwsp-product-book canvas {max-height:clamp(200px,28vw,370px)}
+.cwsp-product-brand {letter-spacing:.13em;color:#904616;font-weight:700;text-transform:uppercase;font-size:.77rem}
+.cwsp .cwsp-product-info [data-start-design] {width:100%;border-radius:999px;background:#e35d00!important;border-color:#e35d00!important}
+.cwsp-studio-art {aspect-ratio:var(--cwsp-page-ratio);position:relative;background:#fff}
+.cwsp-photo-hits {position:absolute;inset:0;pointer-events:none}
+.cwsp .cwsp-photo-hits button {
+  position:absolute;display:grid;place-items:center;width:auto;height:auto;min-height:0;aspect-ratio:auto;
+  padding:.2rem!important;border:1px solid transparent!important;background:transparent!important;color:transparent!important;
+  pointer-events:auto;cursor:zoom-in;font-size:.83rem;
+}
+.cwsp .cwsp-photo-hits button:is(:hover,:focus-visible) {border-color:#f38534!important;background:#231a1450!important;color:#fff!important}
+.cwsp .cwsp-photo-hits button::after,.cwsp .cwsp-photo-hits button::before {content:none!important}
+.cwsp .cwsp-photo-crop {max-width:920px}
+.cwsp-crop-body {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1rem;padding:1rem}
+.cwsp-crop-main,.cwsp-crop-controls {display:grid;align-content:start;min-width:0;gap:.6rem}
+.cwsp-crop-frame {display:grid;place-items:center;background:#eeece9;padding:.55rem;border-radius:6px}
+.cwsp [data-crop-surface] {
+  display:block;width:auto;height:auto;max-width:100%;max-height:57dvh;object-fit:contain;
+  touch-action:none;user-select:none;cursor:grab;box-shadow:0 2px 9px #261e1830;
+}
+.cwsp [data-crop-surface]:active {cursor:grabbing}
+.cwsp-crop-controls label output {display:inline;color:var(--cwsp-orange-dark)}
+.cwsp-crop-controls :is([data-crop-resolution],[data-crop-feedback]):empty {display:none}
+.cwsp-preview-dialog:not(:has([data-preview-crop][hidden])) canvas {cursor:zoom-in}
+@media(max-width:760px) {
+  .cwsp .cwsp-card-picture {height:auto}
+  .cwsp-card-picture canvas {max-height:none}
+  .cwsp-crop-body {grid-template-columns:minmax(0,1fr)}
+  .cwsp [data-crop-surface] {max-height:43dvh}
+  .cwsp .cwsp-photo-hits button {font-size:.74rem}
+}

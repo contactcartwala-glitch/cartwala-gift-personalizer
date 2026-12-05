@@ -1,6 +1,7 @@
 {{ 'cartwala-spiral.css' | asset_url | stylesheet_tag }}
 <script src="{{ 'cartwala-spiral-designs.js' | asset_url }}" defer></script>
 <script src="{{ 'cartwala-spiral-render.js' | asset_url }}" defer></script>
+<script src="{{ 'cartwala-spiral-crop.js' | asset_url }}" defer></script>
 <script src="{{ 'cartwala-spiral-print.js' | asset_url }}" defer></script>
 <script src="{{ 'cartwala-spiral.js' | asset_url }}" defer></script>
 
@@ -10,7 +11,7 @@
     assign spiral_product = collection.products | where: 'handle', 'cartwala-spiral-photo-book' | first
   endif
 -%}
-<section class="cwsp" data-cw-spiral data-cover-sheets="{{ 'cartwala-spiral-covers-1.webp' | asset_url }}|{{ 'cartwala-spiral-covers-2.webp' | asset_url }}|{{ 'cartwala-spiral-covers-3.webp' | asset_url }}|{{ 'cartwala-spiral-covers-4.webp' | asset_url }}" data-baby-samples="{{ 'cartwala-spiral-baby.webp' | asset_url }}" data-coil="{{ 'cartwala-spiral-wire.webp' | asset_url }}" data-sample-sheet="{{ 'cartwala-spiral-samples.webp' | asset_url }}" data-cart-root="{{ routes.root_url }}" data-backend="{{ section.settings.backend | escape }}" data-product-url="{{ spiral_product.url }}">
+<section class="cwsp" data-cw-spiral data-scene="{{ 'cartwala-spiral-tabletop.webp' | asset_url }}" data-cover-sheets="{{ 'cartwala-spiral-covers-1.webp' | asset_url }}|{{ 'cartwala-spiral-covers-2.webp' | asset_url }}|{{ 'cartwala-spiral-covers-3.webp' | asset_url }}|{{ 'cartwala-spiral-covers-4.webp' | asset_url }}" data-baby-samples="{{ 'cartwala-spiral-baby.webp' | asset_url }}" data-coil="{{ 'cartwala-spiral-wire.webp' | asset_url }}" data-sample-sheet="{{ 'cartwala-spiral-samples.webp' | asset_url }}" data-cart-root="{{ routes.root_url }}" data-backend="{{ section.settings.backend | escape }}" data-product-url="{{ spiral_product.url }}">
   {%- if spiral_product.handle == 'cartwala-spiral-photo-book' -%}
     <script type="application/json" data-variants>[
       {%- for variant in spiral_product.variants -%}

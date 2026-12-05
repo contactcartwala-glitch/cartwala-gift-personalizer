@@ -1,6 +1,6 @@
 (() => {
   const designs = window.CartwalaSpiralDesigns;
-  const {draw, arrange} = window.CartwalaSpiralRender;
+  const {draw, arrange, geometry} = window.CartwalaSpiralRender;
   const {jpeg300, pdf} = window.CartwalaSpiralPrint;
   const prices = {10:[199,299,399],20:[349,499,699],30:[499,699,999],40:[649,899,1299]};
   const sizes = {'4×6':[4,6], '6×9':[6,9], '8×12':[8,12]};
@@ -134,7 +134,6 @@
     const editor = $('album-editor');
     const stageLabels = ['Your Book','Upload Photos','Edit Your Book','Preview'];
     let planned = 12;
-    let changePhoto = null;
     let coverPhotos = [];
     const priced = (amount) => '₹' + amount.toLocaleString('en-IN');
     const spreadPages = new Map();
@@ -172,7 +171,8 @@
         const {text, titleSize, titleRotation, background, decorations} = readState();
         const draft = {design:state.design.id, size:$('size').value, pages:state.pages, orientation:view(), layout:perPage(), planned,
           text:{...text}, titleSize,titleRotation,background,decorations,
-          photos:state.photos.map(({file,zoom,rotation,panX,panY}) => ({file,zoom,rotation,panX,panY}))};
+          photos:state.photos.map(({file,zoom,rotation,panX,panY,brightness,contrast,saturation}) =>
+            ({file,zoom,rotation,panX,panY,brightness,contrast,saturation}))};
         draftRecord = draft;
         draftWrite = draftWrite.then(() => draftAction('readwrite',store=>store.put(draft,'current'))).catch(() => {});
       },280);
@@ -186,7 +186,8 @@
     }).catch(() => {});
     let stage = 1;
     if (root.dataset.coil) root.style.setProperty('--cwsp-coil', `url("${root.dataset.coil}")`);
-    const state = {design:designs[0], photos:[], assignments:[], pages:Number($('pages').value), text:{}, page:0, slot:0, flip:0, filter:designs[0].occasion};
+    if (root.dataset.scene) root.style.setProperty('--cwsp-scene', `url("${root.dataset.scene}")`);
+    const state = {design:designs[0], photos:[], assignments:[], pages:Number($('pages').value), text:{}, flip:0, filter:designs[0].occasion};
     let working = false;
     let samplePhotos = [];
     let babyPhotos = [];
@@ -213,7 +214,7 @@
 
     function setWorking(value) {
       working = value;
-      ['upload','upload-button','replace','replace-button','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
+      ['upload','upload-button','preview-crop','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
         .forEach((control) => { $(control).disabled = value; });
       updateStepButtons();
       if (!value) {
@@ -323,11 +324,46 @@
 
     function updateOrder() {
       state.assignments = arrangePhotos();
-      navigate(0);
+      render();
       renderUploadThumbnails();
       renderArrange();
       persistLater();
     }
+
+    const crop = window.CartwalaSpiralCrop.mount(root,{
+      entry(index) {
+        const photo = state.photos[index];
+        if (!photo) return null;
+        const page = state.assignments.findIndex(slots=>slots.includes(index));
+        if (page<0) return null;
+        const book=readState();
+        const [w,h]=book.dimensions.map(inches=>inches*300);
+        const area=geometry(w,h,book,page).areas.find(box=>box.row===index);
+        return {photo,area,label:pageName(page,state.pages),count:state.photos.length};
+      },
+      async decode(file,index) {
+        const bytes=state.photos.reduce((sum,item,i)=>sum+(i===index ? 0 : item.file.size),file.size);
+        if(bytes>maxOriginals) throw new Error('The combined photo size must be under 180 MB.');
+        return decode(file);
+      },
+      apply(index,photo) {
+        state.photos[index]=photo;
+        persistLater();
+        renderUploadThumbnails();
+        renderArrange();
+        paintStudio();
+        if (preview.open && saved && !saved.isSample) {
+          saved=readState();
+          const original=$('original').options[index+1];
+          if (original) original.textContent=photo.file.name;
+          cachedPDF=null;
+          uploadSession=null;
+          cartAttempted=false;
+          cartFinished=false;
+          flip(false);
+        }
+      }
+    });
 
     function renderUploadThumbnails() {
       $('uploads').replaceChildren(...state.photos.map((photo, i) => {
@@ -342,11 +378,8 @@
           state.photos.splice(i,1);
           updateOrder();
         });
-        const replace = tileButton(`Replace photo ${i+1}`, '↻', () => {
-          changePhoto = i;
-          $('replace').click();
-        });
-        tile.append(photoTile(photo),selected,remove,replace,number);
+        const editPhoto=tileButton(`Crop photo ${i+1}`,'⌑',()=>crop.open(i));
+        tile.append(photoTile(photo),selected,remove,editPhoto,number);
         return tile;
       }));
     }
@@ -376,7 +409,6 @@
     function openTool(name) {
       root.querySelectorAll('[data-tool-panel]').forEach((panel) => {panel.hidden = panel.dataset.toolPanel !== name;});
       root.querySelectorAll('[data-tool]').forEach((button) => button.setAttribute('aria-pressed',String(button.dataset.tool===name)));
-      $('crop-tools').hidden = name !== 'crop';
       if (name === 'arrange') renderArrange();
     }
 
@@ -387,9 +419,22 @@
         const book = readState();
         const bounds = editor.getBoundingClientRect();
         const length = editor.clientWidth < 700 ? 420 : 720;
-        for (const [index,canvas] of spreadPages) {
-          const rect = canvas.getBoundingClientRect();
-          if (rect.bottom > bounds.top - 120 && rect.top < bounds.bottom + 150) small(canvas,book,index,length);
+        for (const [index,{canvas,hits}] of spreadPages) {
+          const rect=canvas.getBoundingClientRect();
+          if(rect.bottom <= bounds.top-120 || rect.top >= bounds.bottom+150) continue;
+          small(canvas,book,index,length);
+          const areas=geometry(canvas.width,canvas.height,book,index).areas.filter(area=>area.row!==undefined);
+          const key=JSON.stringify(areas);
+          if(hits.dataset.areas===key) continue;
+          hits.dataset.areas=key;
+          hits.replaceChildren(...areas.map(({row,x,y,w,h})=>{
+            const button=tileButton(`Crop photo ${row+1} on ${pageName(index,state.pages).toLowerCase()}`,'Crop',()=>crop.open(row));
+            button.style.left=`${100*x/canvas.width}%`;
+            button.style.top=`${100*y/canvas.height}%`;
+            button.style.width=`${100*w/canvas.width}%`;
+            button.style.height=`${100*h/canvas.height}%`;
+            return button;
+          }));
         }
       });
     }
@@ -414,15 +459,15 @@
               side.append(blank);
             } else {
               const canvas = document.createElement('canvas');
-              const art = tileButton(`Edit ${pageName(index,state.pages).toLowerCase()}`,'',() => {
-                navigate(index);
-                openTool('crop');
-              });
-              const caption = document.createElement('span');
-              caption.textContent = pageName(index,state.pages);
-              art.append(canvas);
+              const art=document.createElement('div');
+              art.className='cwsp-studio-art';
+              const hits=document.createElement('div');
+              hits.className='cwsp-photo-hits';
+              const caption=document.createElement('span');
+              caption.textContent=pageName(index,state.pages);
+              art.append(canvas,hits);
               side.append(art,caption);
-              spreadPages.set(index,canvas);
+              spreadPages.set(index,{canvas,hits});
             }
             row.append(side);
           }
@@ -453,6 +498,11 @@
         const button = document.createElement('button');
         const art = document.createElement('canvas');
         const label = document.createElement('strong');
+        const action = document.createElement('span');
+        action.className='cwsp-card-action';
+        action.textContent='Select Design ›';
+        action.setAttribute('aria-hidden','true');
+        button.setAttribute('aria-label',design.title);
         art.setAttribute('aria-hidden','true');
         label.textContent = design.title;
         button.type = 'button';
@@ -465,21 +515,18 @@
         binding.className = 'cwsp-bound';
         binding.append(art);
         picture.append(binding);
-        button.append(picture, label);
+        button.append(picture, label, action);
         button.addEventListener('click', () => {
           if (working) return;
           state.design = design;
           for (const item of $('designs').children) item.setAttribute('aria-pressed', String(item === button));
-          state.page = 0;
-          state.slot = 0;
           showProduct(true);
         });
-        small(art, sampleBook({...readState(), design, text:{}, photos:[], assignments:[]}), 0, 160);
+        small(art, sampleBook({...readState(), orientation:'Landscape', design, text:{}, photos:[], assignments:[]}), 0, 450);
         $('designs').append(button);
       }
     }
 
-    const getPhoto = () => state.photos[state.assignments[state.page]?.[state.slot]];
     function render() {
       const book = readState();
       const variant = currentVariant();
@@ -508,31 +555,8 @@
       $('plan').textContent = `${state.pages} inner pages + covers · ${planned} planned photos`;
       small($('product-cover'), sampleBook({...book, photos:[], assignments:[], text:{}}), 0, 660);
       $('photo-count').textContent = `${state.photos.length} of ${capacity()} photos added`;
-      $('page-canvas').setAttribute('aria-label', pageName(state.page,state.pages) + ' preview');
-      small($('page-canvas'), state.photos.length ? book : sampleBook(book), state.page);
-      $('editor-book').dataset.bindingSide = (state.page > 0 && state.page % 2 === 0) || state.page === state.pages+1 ? 'right' : 'left';
       updateStepButtons();
       if (stage === 3) ensureStudioSpreads();
-      $('page').replaceChildren(...Array.from({length:state.pages + 2}, (_, index) => new Option(pageName(index,state.pages), index)));
-      $('page').value = state.page;
-      $('prev').disabled = state.page === 0;
-      $('next').disabled = state.page === state.pages + 1;
-      const slots = state.assignments[state.page] ?? [];
-      $('slot').replaceChildren(...slots.map((_, index) => new Option(`Photo ${index + 1}`, index)));
-      $('slot').value = state.slot;
-      const photo = getPhoto();
-      $('crops').hidden = !photo;
-      if (photo) {
-        $('zoom').value = photo.zoom;
-        $('pan-x').value = photo.panX;
-        $('pan-y').value = photo.panY;
-      }
-    }
-
-    function navigate(index) {
-      state.page = index;
-      state.slot = 0;
-      render();
     }
 
     async function addPhotos(files) {
@@ -561,7 +585,7 @@
       if (prepared.length) {
         state.photos = state.photos.concat(prepared);
         state.assignments = arrangePhotos();
-        navigate(0);
+        render();
         renderUploadThumbnails();
         persistLater();
       }
@@ -590,11 +614,15 @@
       $('flip-label').textContent = start !== null && end !== null ? `Pages ${start}–${end}` : pageName(start ?? end, saved.pages);
       $('flip-prev').disabled = working || state.flip === 0;
       $('flip-next').disabled = working || state.flip === last;
+      $('flip-left').dataset.pageIndex = start ?? '';
+      $('flip-right').dataset.pageIndex = end ?? '';
+      $('preview-crop').hidden = Boolean(saved.isSample);
       if (animate) {
         $('jpg-page').value = start ?? end;
         spread.classList.remove('cwsp-flipping');
         requestAnimationFrame(() => spread.classList.add('cwsp-flipping'));
       }
+      $('preview-crop').disabled = working || !saved.assignments[Number($('jpg-page').value)]?.length;
     }
 
     async function fullPage(index, quality = .93) {
@@ -817,7 +845,8 @@
       const photos = [];
       for (const item of draft.photos) {
         const photo = await decode(item.file);
-        Object.assign(photo,{zoom:item.zoom,rotation:item.rotation,panX:item.panX,panY:item.panY});
+        Object.assign(photo,{zoom:item.zoom,rotation:item.rotation,panX:item.panX,panY:item.panY,
+          brightness:item.brightness ?? 100,contrast:item.contrast ?? 100,saturation:item.saturation ?? 100});
         photos.push(photo);
       }
       state.design = designs.find(design=>design.id===draft.design) || state.design;
@@ -855,7 +884,7 @@
     $('add-photos').addEventListener('click', () => changeStage(2));
     $('create-album').addEventListener('click', () => {
       status('');
-      navigate(0);
+      render();
       changeStage(3);
     });
     root.querySelectorAll('[data-step]').forEach((button) => {
@@ -886,35 +915,15 @@
       run(() => addPhotos([...event.dataTransfer.files]));
     });
     $('upload-button').addEventListener('click', () => $('upload').click());
-    $('replace-button').addEventListener('click', () => {
-      changePhoto = null;
-      $('replace').click();
-    });
     $('upload').addEventListener('change', (event) => {
       const files = [...event.target.files];
       event.target.value = '';
       run(() => addPhotos(files));
     });
     $('sample').addEventListener('click', () => openPreview(true));
-    $('replace').addEventListener('change', (event) => {
-      const file = event.target.files[0];
-      const index = changePhoto ?? state.assignments[state.page]?.[state.slot];
-      changePhoto = null;
-      event.target.value = '';
-      if (!file || index == null) return;
-      run(async () => {
-        const rest = state.photos.reduce((sum, item, i) => sum + (i === index ? 0 : item.file.size), 0);
-        if (rest + file.size > maxOriginals) throw new Error('The combined photo size must be under 180 MB.');
-        state.photos[index] = await decode(file);
-        render();
-        renderUploadThumbnails();
-        status('Photo replaced.');
-        persistLater();
-      });
-    });
     $('auto').addEventListener('click', () => {
       state.assignments = arrangePhotos();
-      navigate(0);
+      render();
       status('Photos arranged in upload order.');
     });
     $('pages').addEventListener('change', () => {
@@ -925,35 +934,12 @@
       }
       state.pages = proposed;
       state.assignments = arrangePhotos();
-      navigate(0);
+      render();
     });
     $('size').addEventListener('change', render);
     $('orientation').addEventListener('change', () => { renderCards(); render(); });
-    $('page').addEventListener('change', () => navigate(Number($('page').value)));
-    $('prev').addEventListener('click', () => navigate(state.page-1));
-    $('next').addEventListener('click', () => navigate(state.page+1));
-    $('slot').addEventListener('change', () => {state.slot = Number($('slot').value); render();});
-    for (const [control, key] of [['zoom','zoom'],['pan-x','panX'],['pan-y','panY']]) {
-      $(control).addEventListener('input', () => {
-        const photo = getPhoto();
-        if (!photo) return;
-        photo[key] = Number($(control).value);
-        small($('page-canvas'), readState(), state.page);
-        paintStudio();
-        persistLater();
-      });
-    }
-    $('rotate').addEventListener('click', () => {
-      const photo = getPhoto();
-      if (photo) { photo.rotation = (photo.rotation + 90) % 360; render(); persistLater(); }
-    });
-    $('reset').addEventListener('click', () => {
-      const photo = getPhoto();
-      if (photo) { Object.assign(photo,{zoom:1,rotation:0,panX:0,panY:0}); render(); persistLater(); }
-    });
     contents.forEach((field) => $(field).addEventListener('input', () => {
       state.text[field] = $(field).value.trim();
-      small($('page-canvas'), readState(), state.page);
       paintStudio();
       persistLater();
     }));
@@ -977,6 +963,25 @@
     preview.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
     $('flip-prev').addEventListener('click', () => {state.flip--; flip();});
     $('flip-next').addEventListener('click', () => {state.flip++; flip();});
+    $('jpg-page').addEventListener('change',()=>{
+      $('preview-crop').disabled=!saved?.assignments[Number($('jpg-page').value)]?.length;
+    });
+    $('preview-crop').addEventListener('click',()=>{
+      const row=saved?.assignments[Number($('jpg-page').value)]?.[0];
+      if(row!==undefined) crop.open(row);
+    });
+    for(const label of ['flip-left','flip-right']) {
+      const canvas=$(label);
+      canvas.addEventListener('click',event=>{
+        if(working || !saved || saved.isSample || canvas.dataset.pageIndex==='') return;
+        const rect=canvas.getBoundingClientRect();
+        const x=(event.clientX-rect.left)*canvas.width/rect.width;
+        const y=(event.clientY-rect.top)*canvas.height/rect.height;
+        const area=geometry(canvas.width,canvas.height,saved,Number(canvas.dataset.pageIndex)).areas
+          .find(box=>box.row!==undefined && x>=box.x && x<=box.x+box.w && y>=box.y && y<=box.y+box.h);
+        if(area) crop.open(area.row);
+      });
+    }
     $('jpg').addEventListener('click', () => run(async () => {
       const index = Number($('jpg-page').value);
       download(await fullPage(index), filePage(index,saved.pages));

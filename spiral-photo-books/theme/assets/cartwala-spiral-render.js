@@ -1,7 +1,7 @@
 (() => {
   const layouts = [
-    [.12,.15,.76,.52], [.15,.22,.70,.47], [.21,.14,.58,.54], [.10,.12,.80,.58], [.23,.10,.54,.60],
-    [.16,.18,.68,.50], [.19,.16,.62,.53], [.09,.10,.82,.62], [.14,.27,.72,.44], [.22,.16,.56,.52]
+    [.05,.07,.90,.66], [.06,.08,.88,.65], [.07,.06,.86,.67], [.04,.065,.92,.665], [.08,.065,.84,.665],
+    [.055,.075,.89,.655], [.065,.07,.87,.66], [.04,.055,.92,.675], [.06,.105,.88,.625], [.07,.08,.86,.65]
   ];
   const photoLayouts = [
     [.08,.09,.84,.82], [.15,.13,.70,.70], [.12,.16,.76,.68], [.09,.17,.82,.69], [.19,.08,.62,.80],
@@ -54,9 +54,22 @@
     ctx.fillText(text, x, y, maxWidth);
   }
 
+  function placement(photo, w, h) {
+    const {image, zoom = 1, rotation = 0, panX = 0, panY = 0, focusY = .5} = photo;
+    const iw = image.naturalWidth || image.width;
+    const ih = image.naturalHeight || image.height;
+    const turned = rotation % 180 !== 0;
+    const rw = turned ? ih : iw, rh = turned ? iw : ih;
+    const scale = Math.min(w / rw, h / rh) * zoom;
+    const roomX = Math.max(0, rw * scale - w);
+    const roomY = Math.max(0, rh * scale - h);
+    const offsetY = Math.max(-roomY / 2, Math.min(roomY / 2, roomY * panY / 200 + (.5-focusY)*rh*scale));
+    return {iw, ih, scale, roomX, roomY, x:w/2+roomX*panX/200, y:h/2+offsetY};
+  }
+
   function drawPhoto(ctx, photo, box, treatment, design, seed) {
     const [x, y, w, h] = box;
-    const {image, zoom = 1, rotation = 0, panX = 0, panY = 0, focusY = .5} = photo || {};
+    const {image, rotation = 0, brightness = 100, contrast = 100, saturation = 100} = photo || {};
     ctx.save();
     ctx.beginPath();
     if (treatment === 4 && !image) {
@@ -70,16 +83,11 @@
     }
     ctx.clip();
     if (image) {
-      const iw = image.naturalWidth || image.width;
-      const ih = image.naturalHeight || image.height;
-      const turned = rotation % 180 !== 0;
-      const rw = turned ? ih : iw, rh = turned ? iw : ih;
-      const scale = Math.min(w / rw, h / rh) * zoom;
-      const roomX = Math.max(0, rw * scale - w);
-      const roomY = Math.max(0, rh * scale - h);
-      const focus = (.5 - focusY) * rh * scale;
-      const offsetY = Math.max(-roomY / 2, Math.min(roomY / 2, roomY * panY / 200 + focus));
-      ctx.translate(x + w / 2 + roomX * panX / 200, y + h / 2 + offsetY);
+      const {iw,ih,scale,x:cx,y:cy} = placement(photo,w,h);
+      if (brightness!==100 || contrast!==100 || saturation!==100) {
+        ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+      }
+      ctx.translate(x+cx,y+cy);
       ctx.rotate(rotation * Math.PI / 180);
       ctx.drawImage(image, -iw * scale / 2, -ih * scale / 2, iw * scale, ih * scale);
     } else {
@@ -95,24 +103,54 @@
     ctx.restore();
   }
 
+  function geometry(width, height, book, index) {
+    const unit = Math.min(width,height);
+    const front = index === 0, back = index === book.pages+1;
+    const binding = unit * .30 / Math.min(...(book.dimensions || [4,6]));
+    const start = back || (!front && index%2===0) ? 0 : binding;
+    const cw = width-binding;
+    const slots = book.assignments?.[index] || [];
+    const collage = !front && !back && slots.length > 1;
+    if (!collage) {
+      const layout = book.design.layout;
+      const normalized = front || back ? layouts[layout] : photoLayouts[layout];
+      const [x,y,w,h] = normalized.map((value,i)=>value*(i%2 ? height : cw));
+      return {start,cw,front,back,collage,areas:[{row:slots[0],x:x+start,y,w,h}]};
+    }
+    const columns = slots.length > 4 && width > height ? 3 : slots.length === 2 && width <= height ? 1 : 2;
+    const rows = Math.ceil(slots.length/columns);
+    const inset = unit*.067, gap = unit*.034;
+    const w = (cw-2*inset-gap*(columns-1))/columns;
+    const h = (height-2.65*inset-gap*(rows-1))/rows;
+    const areas = slots.map((row,i)=>{
+      const line = Math.floor(i/columns);
+      const cells = Math.min(columns,slots.length-line*columns);
+      const x = start+inset+(columns-cells)*(w+gap)/2+(i%columns)*(w+gap);
+      return {row,x,y:inset+line*(h+gap),w,h};
+    });
+    return {start,cw,front,back,collage,areas};
+  }
+
+  function drawCrop(canvas, photo, width, height) {
+    canvas.width=width;
+    canvas.height=height;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.fillStyle='#fbfaf8';
+    ctx.fillRect(0,0,width,height);
+    drawPhoto(ctx,photo,[0,0,width,height],0,null,0);
+  }
+
   function draw(canvas, width, height, book, index) {
-    const {design, pages, photos, assignments, text} = book;
+    const {design, photos, text} = book;
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d', {alpha: false});
     const unit = Math.min(width, height);
-    const front = index === 0, back = index === pages + 1;
-    const binding = unit * .30 / Math.min(...(book.dimensions || [4,6]));
-    const start = back || (index > 0 && index <= pages && index % 2 === 0) ? 0 : binding;
-    const cw = width - binding, ch = height;
-    const layout = design.layout;
-    const slots = assignments?.[index] || [];
-    const collage = !front && !back && slots.length > 1;
+    const {start,cw,front,back,collage,areas} = geometry(width,height,book,index);
+    const ch=height, layout=design.layout;
     ctx.fillStyle = collage || book.background === false ? '#fbfaf8' : design.paper;
     ctx.fillRect(0, 0, width, height);
     ctx.translate(start, 0);
-    const box = (values) => values.map((value, i) => value * (i % 2 ? ch : cw));
-    const [x, y, w, h] = box(front || back ? layouts[layout] : photoLayouts[layout]);
     ctx.strokeStyle = design.ink;
     ctx.lineWidth = unit * .004;
     ctx.globalAlpha = .5;
@@ -129,27 +167,13 @@
         ch * (i % 2 ? .092 : .91), unit * (.018 + (i % 3) * .006), design.ink, i + layout);
     }
     ctx.globalAlpha = 1;
-    if (collage) {
-      const landscape = width > height;
-      const columns = slots.length > 4 && landscape ? 3 : slots.length === 2 && !landscape ? 1 : 2;
-      const rows = Math.ceil(slots.length / columns);
-      const inset = unit * .067;
-      const gap = unit * .034;
-      const tileWidth = (cw - 2 * inset - gap * (columns-1)) / columns;
-      const tileHeight = (ch - 2.65 * inset - gap * (rows-1)) / rows;
-      slots.forEach((slot, i) => {
-        const row = Math.floor(i / columns);
-        const rowCount = Math.min(columns, slots.length-row*columns);
-        const rowInset = inset + ((columns-rowCount)*(tileWidth+gap))/2;
-        drawPhoto(ctx, photos?.[slot], [rowInset+(i % columns)*(tileWidth+gap),
-          inset+row*(tileHeight+gap),tileWidth,tileHeight], 0, design, index+i);
-      });
-    } else {
-      if (book.decorations !== false && (layout === 5 || layout === 6)) {
-        ctx.fillStyle = '#fff9f0';
-        ctx.fillRect(x-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
+    for (const [i,area] of areas.entries()) {
+      const {x,y,w,h,row}=area;
+      if (!collage && book.decorations !== false && (layout===5 || layout===6)) {
+        ctx.fillStyle='#fff9f0';
+        ctx.fillRect(x-start-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
       }
-      drawPhoto(ctx, photos?.[slots[0]], [x,y,w,h], layout, design, index);
+      drawPhoto(ctx,photos?.[row],[x-start,y,w,h],collage ? 0 : layout,design,index+i);
     }
     if (front) {
       ctx.save();
@@ -184,5 +208,5 @@
     return book;
   }
 
-  window.CartwalaSpiralRender = {draw, arrange};
+  window.CartwalaSpiralRender = {draw, arrange, drawCrop, geometry, placement};
 })();
