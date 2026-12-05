@@ -9,7 +9,8 @@ theme = Path(__file__).resolve().parents[1]/'theme'
 workspace = tempfile.TemporaryDirectory(prefix='cartwala-spiral-qa-')
 qa = Path(workspace.name)
 raw = (theme/'snippets/cartwala-spiral-editor.liquid').read_text()
-markup = re.sub(r'{%.*?%}', '', raw.split('{% enddoc %}')[1], flags=re.S)
+review_markup = re.sub(r"{% if spiral_product.handle == 'cartwala-spiral-photo-book' %} hidden{% endif %}", '', raw)
+markup = re.sub(r'{%.*?%}', '', review_markup.split('{% enddoc %}')[1], flags=re.S)
 assets = theme/'assets'
 styles = (assets/'cartwala-spiral.css').read_text()
 scripts = ''.join(f'<script>{(assets/f"cartwala-spiral{suffix}.js").read_text()}</script>'
@@ -119,6 +120,7 @@ with sync_playwright() as p:
     api = 'https://upload.test'
     variant = {'id':'68920315478201', 'size':'4×6', 'pages':'10', 'orientation':'Portrait', 'price':19900, 'available':True}
     hosted = doc.replace('<p class="cwsp-demo" data-demo>Preview mode. Add to Cart simulates a cart item.</p>', '')
+    hosted = hosted.replace('data-sample>', 'data-sample hidden>')
     hosted = hosted.replace('data-backend="">', f'data-backend="{api}"><script type="application/json" data-variants>{json.dumps([variant])}</script>')
     book_id='11111111-2222-4333-a444-555555555555'
     uploaded=set()
