@@ -56,7 +56,7 @@
 
   function drawPhoto(ctx, photo, box, treatment, design, seed) {
     const [x, y, w, h] = box;
-    const {image, zoom = 1, rotation = 0, panX = 0, panY = 0} = photo || {};
+    const {image, zoom = 1, rotation = 0, panX = 0, panY = 0, focusY = .5} = photo || {};
     ctx.save();
     ctx.beginPath();
     if (treatment === 4) {
@@ -75,8 +75,11 @@
       const turned = rotation % 180 !== 0;
       const rw = turned ? ih : iw, rh = turned ? iw : ih;
       const scale = Math.max(w / rw, h / rh) * zoom;
-      ctx.translate(x + w / 2 + Math.max(0, rw * scale - w) * panX / 200,
-        y + h / 2 + Math.max(0, rh * scale - h) * panY / 200);
+      const roomX = Math.max(0, rw * scale - w);
+      const roomY = Math.max(0, rh * scale - h);
+      const focus = (.5 - focusY) * rh * scale;
+      const offsetY = Math.max(-roomY / 2, Math.min(roomY / 2, roomY * panY / 200 + focus));
+      ctx.translate(x + w / 2 + roomX * panX / 200, y + h / 2 + offsetY);
       ctx.rotate(rotation * Math.PI / 180);
       ctx.drawImage(image, -iw * scale / 2, -ih * scale / 2, iw * scale, ih * scale);
     } else {
@@ -99,11 +102,13 @@
     const ctx = canvas.getContext('2d', {alpha: false});
     const unit = Math.min(width, height);
     const front = index === 0, back = index === pages + 1;
-    const binding = unit * .074;
+    const binding = unit * .30 / Math.min(...(book.dimensions || [4,6]));
     const start = back || (index > 0 && index <= pages && index % 2 === 0) ? 0 : binding;
     const cw = width - binding, ch = height;
     const layout = design.layout;
-    ctx.fillStyle = design.paper;
+    const slots = assignments?.[index] || [];
+    const collage = !front && !back && slots.length > 1;
+    ctx.fillStyle = collage ? '#fbfaf8' : design.paper;
     ctx.fillRect(0, 0, width, height);
     ctx.translate(start, 0);
     const box = (values) => values.map((value, i) => value * (i % 2 ? ch : cw));
@@ -118,24 +123,34 @@
       ctx.globalAlpha = .12;
       ctx.fillRect(0, ch*(layout === 8 ? .05 : .72), cw, ch*.15);
     }
-    ctx.globalAlpha = .48;
-    for (let i = 0; i < (front || back ? 7 : 3); i++) {
+    ctx.globalAlpha = .25;
+    for (let i = 0; i < (front || back ? 5 : 0); i++) {
       motif(ctx, design.motif, cw * ((i * 37 + 6) % 90 + 6) / 100,
         ch * (i % 2 ? .092 : .91), unit * (.018 + (i % 3) * .006), design.ink, i + layout);
     }
     ctx.globalAlpha = 1;
-    const slots = assignments?.[index] || [];
-    const two = slots.length > 1;
-    const across = width > height || layout % 2 === 0;
-    const gap = unit * .027;
-    const first = two ? [x,y,across ? (w-gap)/2 : w,across ? h : (h-gap)/2] : [x,y,w,h];
-    if (layout === 5 || layout === 6) {
-      ctx.fillStyle = '#fff9f0';
-      ctx.fillRect(x-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
+    if (collage) {
+      const landscape = width > height;
+      const columns = slots.length > 4 && landscape ? 3 : slots.length === 2 && !landscape ? 1 : 2;
+      const rows = Math.ceil(slots.length / columns);
+      const inset = unit * .067;
+      const gap = unit * .034;
+      const tileWidth = (cw - 2 * inset - gap * (columns-1)) / columns;
+      const tileHeight = (ch - 2.65 * inset - gap * (rows-1)) / rows;
+      slots.forEach((slot, i) => {
+        const row = Math.floor(i / columns);
+        const rowCount = Math.min(columns, slots.length-row*columns);
+        const rowInset = inset + ((columns-rowCount)*(tileWidth+gap))/2;
+        drawPhoto(ctx, photos?.[slot], [rowInset+(i % columns)*(tileWidth+gap),
+          inset+row*(tileHeight+gap),tileWidth,tileHeight], 0, design, index+i);
+      });
+    } else {
+      if (layout === 5 || layout === 6) {
+        ctx.fillStyle = '#fff9f0';
+        ctx.fillRect(x-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
+      }
+      drawPhoto(ctx, photos?.[slots[0]], [x,y,w,h], layout, design, index);
     }
-    drawPhoto(ctx, photos?.[slots[0]], first, layout, design, index);
-    if (two) drawPhoto(ctx, photos?.[slots[1]], across ?
-      [x+(w+gap)/2,y,(w-gap)/2,h] : [x,y+(h+gap)/2,w,(h-gap)/2], layout, design, index+1);
     if (front) {
       fitText(ctx, text?.name || design.title, cw/2, ch*.78, cw*.82, unit*.081, design.font, design.ink);
       fitText(ctx, text?.date || design.occasion, cw/2, ch*.865, cw*.80, unit*.037, 'sans-serif', design.ink);
@@ -155,13 +170,13 @@
     }
   }
 
-  function arrange(count, pages) {
+  function arrange(count, pages, perPage = 2) {
     const book = Array.from({length: pages + 2}, () => []);
     if (!count) return book;
     book[0].push(0);
     if (count > 1) book[pages + 1].push(count - 1);
     const inner = Math.max(0, count - 2);
-    for (let i = 0; i < inner; i++) book[1 + Math.floor(i * pages / Math.max(inner, pages))].push(i+1);
+    for (let i = 0; i < inner; i++) book[1 + Math.floor(i / perPage)].push(i+1);
     return book;
   }
 

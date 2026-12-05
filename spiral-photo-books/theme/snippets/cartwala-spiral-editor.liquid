@@ -1,38 +1,90 @@
 {% doc %}
-  Renders the Spiral Photo Books editor and its preview dialog.
+  Renders the Spiral Photo Books gallery, product setup, and album editor.
   @param {product} [spiral_product] - The Spiral Photo Book product on a purchase-enabled template.
 {% enddoc %}
-<div class="cwsp-hero">
-  <div>
-    <h1>Spiral Photo Books</h1>
-    <p>Turn your favourite photos into a spiral-bound book. Every package features double-sided inner pages and separate front and back covers.</p>
-    <a href="#cwsp-designs">Choose a design <span aria-hidden="true">↗</span></a>
+<div data-gallery-view>
+  <div class="cwsp-hero">
+    <img src="{{ 'cartwala-spiral-hero.webp' | asset_url }}" alt="" width="1440" height="550" fetchpriority="high">
+    <div class="cwsp-hero-copy">
+      <h1>Spiral Photo Books</h1>
+      <p>Your photos, printed on both sides and finished with a wire spiral binding.</p>
+      <a class="cwsp-primary" href="#cwsp-designs">Choose themes <span aria-hidden="true">›</span></a>
+    </div>
   </div>
-  <div class="cwsp-hero-art" aria-hidden="true">
-    <div class="cwsp-hero-book cwsp-hero-behind"><canvas width="200" height="300" data-hero-back></canvas></div>
-    <div class="cwsp-hero-book"><canvas width="240" height="360" data-hero-cover></canvas></div>
-  </div>
-</div>
-<div class="cwsp-body">
+
   <section class="cwsp-gallery" id="cwsp-designs" aria-labelledby="cwsp-design-heading">
-    <h2 id="cwsp-design-heading">Find your design</h2>
+    <div class="cwsp-intro">
+      <h2 id="cwsp-design-heading">Spiral photo book designs</h2>
+      <p>Choose a theme, then select your album design.</p>
+    </div>
     <div class="cwsp-filters" data-filters aria-label="Filter designs by occasion"></div>
     <div class="cwsp-grid" data-designs></div>
   </section>
-  <section class="cwsp-editor" aria-labelledby="cwsp-editor-title">
-    <div class="cwsp-editor-heading">
-      <h2 id="cwsp-editor-title">Make it yours</h2>
+</div>
+
+<section class="cwsp-product-view" data-product-view hidden aria-labelledby="cwsp-product-title">
+  <button class="cwsp-back" data-product-back type="button">‹ Back to designs</button>
+  <div class="cwsp-product">
+    <div class="cwsp-product-picture">
+      <div class="cwsp-bound cwsp-product-book"><canvas data-product-cover role="img" aria-label="Sample spiral book cover"></canvas></div>
+      <button type="button" class="cwsp-secondary" data-sample>View sample album</button>
+      <p class="cwsp-muted" data-product-status role="status"></p>
+    </div>
+    <div class="cwsp-product-info">
+      <h2 id="cwsp-product-title" data-design-title></h2>
       <output class="cwsp-price" data-price>₹199</output>
+      <p class="cwsp-muted" data-spec></p>
+      <div class="cwsp-config">
+        <label>Album size <select data-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
+        <label>Inner pages <select data-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
+        <label>Orientation <select data-orientation><option>Portrait</option><option>Landscape</option></select></label>
+      </div>
+      <p class="cwsp-trim" data-trim></p>
+      <button type="button" class="cwsp-primary" data-start-design>Start design</button>
+      {% unless spiral_product.handle == 'cartwala-spiral-photo-book' %}
+        <p class="cwsp-muted" data-demo>Preview mode. Add to Cart simulates a cart item.</p>
+      {% endunless %}
     </div>
-    <div class="cwsp-config">
-      <label>Size <select data-size><option>4×6</option><option>6×9</option><option>8×12</option></select></label>
-      <label>Inner pages <select data-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
-      <label>Orientation <select data-orientation><option>Portrait</option><option>Landscape</option></select></label>
+  </div>
+</section>
+
+<dialog class="cwsp-dialog cwsp-editor-dialog" data-album-editor aria-labelledby="cwsp-editor-title">
+  <div class="cwsp-dialog-head">
+    <button type="button" data-stage-back aria-label="Previous step">‹</button>
+    <h2 id="cwsp-editor-title" data-stage-title>Book setup</h2>
+    <button type="button" data-editor-close aria-label="Close editor">×</button>
+  </div>
+  <nav class="cwsp-steps" aria-label="Album design steps">
+    <button type="button" data-step="1"><span>1</span> Book setup</button>
+    <button type="button" data-step="2"><span>2</span> Upload photos</button>
+    <button type="button" data-step="3"><span>3</span> Edit album</button>
+    <button type="button" data-step="4"><span>4</span> Preview</button>
+  </nav>
+  <div class="cwsp-workspace">
+    <div class="cwsp-plan" data-stage="1">
+      <h3>Plan your album</h3>
+      <label>Photos per inner page
+        <select data-photos-per-page><option value="1">1 photo</option><option value="2" selected>2 photos</option><option value="4">4 photos</option><option value="6">6 photos</option></select>
+      </label>
+      <p class="cwsp-muted" data-plan></p>
+      <p>Use the first and last photos for the covers. The rest are arranged on the inside pages.</p>
+      <button type="button" class="cwsp-primary" data-next-upload>Continue to upload</button>
     </div>
-    <p class="cwsp-muted" data-spec></p>
-    <div class="cwsp-work">
+    <div class="cwsp-import" data-stage="2" hidden>
+      <div class="cwsp-upload-area">
+        <h3>Upload your photos</h3>
+        <p class="cwsp-muted">Choose JPG, PNG, WebP or HEIC photos.</p>
+        <button class="cwsp-primary" type="button" data-upload-button>Select photos</button>
+        <input data-upload type="file" accept="image/*,.heic,.heif" multiple hidden>
+      </div>
+      <p class="cwsp-muted" data-photo-count></p>
+      <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
+      <div class="cwsp-uploads" data-uploads></div>
+      <button type="button" class="cwsp-primary" data-create-album>Create album</button>
+    </div>
+    <div class="cwsp-work" data-stage="3" hidden>
       <div class="cwsp-stage">
-        <canvas data-page-canvas role="img" aria-label="Book page preview"></canvas>
+        <div class="cwsp-bound" data-editor-book><canvas data-page-canvas role="img" aria-label="Book page preview"></canvas></div>
         <div class="cwsp-nav">
           <button type="button" data-prev aria-label="Previous page">‹</button>
           <label><span class="cwsp-sr">Jump to page</span><select data-page aria-label="Jump to page"></select></label>
@@ -40,25 +92,17 @@
         </div>
       </div>
       <div class="cwsp-controls">
-        {% unless spiral_product.handle == 'cartwala-spiral-photo-book' %}
-          <p class="cwsp-demo" data-demo>Preview mode. Add to Cart simulates a cart item.</p>
-        {% endunless %}
-        <div class="cwsp-photo-actions">
-          <button class="cwsp-upload" type="button" data-upload-button>Upload your photos</button>
-          <input data-upload type="file" accept="image/*,.heic,.heif" multiple hidden>
-          <button type="button" class="cwsp-secondary" data-sample>View sample album</button>
-          <button type="button" class="cwsp-secondary" data-auto>Auto-arrange</button>
+        <div class="cwsp-row">
+          <button type="button" data-add-photos>Add photos</button>
+          <button type="button" data-auto>Auto-arrange</button>
         </div>
-        <p class="cwsp-muted" data-sample-label hidden>Showing sample photos. Upload your photos to replace them.</p>
-        <p class="cwsp-muted" data-photo-count></p>
-        <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
         <div class="cwsp-crops" data-crops hidden>
           <label>Photo on this page <select data-slot aria-label="Photo on this page"></select></label>
           <label>Zoom <input data-zoom type="range" min="1" max="3" step="0.05" value="1"></label>
           <label>Horizontal crop <input data-pan-x type="range" min="-100" max="100" value="0"></label>
           <label>Vertical crop <input data-pan-y type="range" min="-100" max="100" value="0"></label>
           <div class="cwsp-row"><button type="button" data-rotate>Rotate 90°</button><button type="button" data-reset>Reset crop</button></div>
-          <button type="button" class="cwsp-upload cwsp-replace" data-replace-button>Replace photo</button>
+          <button type="button" data-replace-button>Replace photo</button>
           <input data-replace type="file" accept="image/*,.heic,.heif" hidden>
         </div>
         <div class="cwsp-text">
@@ -67,19 +111,23 @@
           <label>Back cover message <textarea data-message maxlength="100" rows="2" placeholder="Write a short message"></textarea></label>
         </div>
         <button type="button" class="cwsp-primary" data-save>Save &amp; Preview</button>
-        <p class="cwsp-status" data-status role="status" aria-live="polite"></p>
       </div>
     </div>
-  </section>
-</div>
-<dialog class="cwsp-dialog" data-preview aria-labelledby="cwsp-preview-title">
-  <div class="cwsp-dialog-head"><h2 id="cwsp-preview-title">Flipbook preview</h2><button type="button" data-close aria-label="Close preview">×</button></div>
+    <p class="cwsp-status" data-status role="status" aria-live="polite"></p>
+  </div>
+</dialog>
+
+<dialog class="cwsp-dialog cwsp-preview-dialog" data-preview aria-labelledby="cwsp-preview-title">
+  <div class="cwsp-dialog-head"><h2 id="cwsp-preview-title">Album preview</h2><button type="button" data-close aria-label="Close preview">×</button></div>
   <div class="cwsp-dialog-book">
     <button type="button" data-flip-prev aria-label="Previous spread">‹</button>
-    <div class="cwsp-spread"><canvas data-flip-left role="img" aria-label="Left page"></canvas><canvas data-flip-right role="img" aria-label="Right page"></canvas></div>
+    <div class="cwsp-spread" data-spread>
+      <div class="cwsp-bound cwsp-flip-first"><canvas data-flip-left role="img" aria-label="First page"></canvas></div>
+      <div class="cwsp-bound cwsp-flip-second" data-flip-other hidden><canvas data-flip-right role="img" aria-label="Second page"></canvas></div>
+    </div>
     <button type="button" data-flip-next aria-label="Next spread">›</button>
   </div>
-  <p class="cwsp-muted" data-flip-label aria-live="polite"></p>
+  <p class="cwsp-muted cwsp-flip-label" data-flip-label aria-live="polite"></p>
   <p class="cwsp-muted" data-quality hidden></p>
   <div class="cwsp-row cwsp-downloads">
     <button type="button" data-pdf>Print PDF</button>

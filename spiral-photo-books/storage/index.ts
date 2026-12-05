@@ -61,8 +61,8 @@ async function bodyBytes(request:Request, limit:number) {
   return new Blob(parts);
 }
 
-async function parseBody(request:Request) {
-  try { return JSON.parse(await (await bodyBytes(request, 16384)).text()); }
+async function parseBody(request:Request, limit = 16384) {
+  try { return JSON.parse(await (await bodyBytes(request, limit)).text()); }
   catch (error) {
     if (error instanceof RequestError) throw error;
     throw new RequestError(400,"Invalid request data.");
@@ -74,12 +74,12 @@ function isBook(value:unknown):value is Book {
   const {size,orientation,pages,originalTypes} = value as Book;
   return ["4×6","6×9","8×12"].includes(size) && ["Portrait","Landscape"].includes(orientation)
     && [10,20,30,40].includes(pages) && Array.isArray(originalTypes)
-    && originalTypes.length >= 2 && originalTypes.length <= 2 * pages + 2
+    && originalTypes.length >= 2 && originalTypes.length <= 6 * pages + 2
     && originalTypes.every((mime) => Object.hasOwn(types,mime));
 }
 
 async function list(id:string) {
-  return await jsonInternal<StoredFile[]>(storage+"list/"+bucket,"POST",{prefix:id,limit:150});
+  return await jsonInternal<StoredFile[]>(storage+"list/"+bucket,"POST",{prefix:id,limit:300});
 }
 
 async function expireAbandoned() {
@@ -183,7 +183,7 @@ async function seal(request:Request, session:Session, files:StoredFile[]) {
     if (!session.sealed_at) await jsonInternal(table + "?id=eq." + session.id,"PATCH",{sealed_at:new Date().toISOString()});
     return {id:session.id, sealed:true};
   }
-  const info = await parseBody(request);
+  const info = await parseBody(request, 80 * 1024);
   if (!info || typeof info.design !== "string" || !/^cw-[1-8]-(?:[1-9]|10)$/.test(info.design)
     || !Array.isArray(info.originalNames) || info.originalNames.length !== session.spec.originalTypes.length
     || info.originalNames.some((name:unknown) => typeof name !== "string" || name.length < 1 || name.length > 255)) {
