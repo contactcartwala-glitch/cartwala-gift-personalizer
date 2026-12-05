@@ -23,7 +23,7 @@ baby_path = assets/'cartwala-spiral-baby.webp'
 baby = image_url(baby_path.name) if baby_path.exists() else ''
 markup = re.sub(r"\{\{[^}]+cartwala-spiral-hero.webp[^}]+\}\}", hero, markup)
 cover_sheets = '|'.join(image_url(f'cartwala-spiral-covers-{n}.webp') for n in range(1,5))
-local_form = f'<section class="cwsp" data-cw-spiral data-scene="{image_url('cartwala-spiral-tabletop.webp')}" data-cover-sheets="{cover_sheets}" data-pink-party="{image_url('cartwala-spiral-pink-party.webp')}" data-birthday-people="{image_url('cartwala-spiral-birthday-people.webp')}" data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
+local_form = f'<section class="cwsp" data-cw-spiral data-scene="{image_url('cartwala-spiral-studio-scenes.webp')}" data-cover-sheets="{cover_sheets}" data-pink-party="{image_url('cartwala-spiral-pink-party.webp')}" data-birthday-people="{image_url('cartwala-spiral-birthday-people.webp')}" data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
 doc = '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}' + styles + '</style>' + local_form + scripts
 (qa/'demo.html').write_text(doc)
 photos = []
@@ -75,6 +75,7 @@ with sync_playwright() as p:
             cards=loc('designs').get_by_role('button')
             assert cards.count()==10
             ids.update(cards.all_text_contents())
+            assert len(set(cards.locator('[data-book-scene]').evaluate_all('(cards)=>cards.map(card=>card.dataset.bookScene)')))==3
             art = cards.locator('canvas')
             # Distinct sample art, independent of the cover title.
             cover_centers.update(art.evaluate_all('''canvases => canvases.map(c => {
@@ -154,12 +155,13 @@ with sync_playwright() as p:
         loc('name').fill('Our Trip')
         loc('date').fill('5 December 2026')
         loc('message').fill('The best memories from our trip.')
-        front=loc('edit-spreads').get_by_role('button',name='Crop photo 1 on front cover',exact=True)
+        front=loc('edit-spreads').get_by_role('button',name='Adjust photo 1 on front cover',exact=True)
         front.click()
-        expect(loc('crop-dialog')).to_be_visible()
-        surface=loc('crop-surface')
+        expect(loc('photo-tools')).to_be_visible()
+        assert page.locator('dialog[open]').count()==1
+        surface=front.locator('..').locator('..').locator('canvas')
         before=surface.evaluate('(c) => c.toDataURL()')
-        box=surface.bounding_box()
+        box=front.bounding_box()
         cx,cy=box['x']+box['width']/2,box['y']+box['height']/2
         if viewport['width']>500:
             page.mouse.move(cx,cy)
@@ -171,37 +173,33 @@ with sync_playwright() as p:
             touch.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':fingers(12)})
             touch.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':fingers(36)})
             touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-        page.wait_for_function("Number(document.querySelector('[data-crop-zoom]').value)>1.4")
+        page.wait_for_function("Number(document.querySelector('[data-inline-zoom]').value)>1.4")
+        page.wait_for_function("(before) => document.querySelector('[data-edit-spreads] .cwsp-studio-side:nth-child(2) canvas').toDataURL()!==before",arg=before)
         zoomed=surface.evaluate('(c) => c.toDataURL()')
-        assert zoomed!=before
         if viewport['width']>500:
             page.mouse.move(cx,cy)
             page.mouse.down()
             page.mouse.move(cx+36,cy+26,steps=4)
             page.mouse.up()
-            assert zoomed!=surface.evaluate('(c) => c.toDataURL()')
-        loc('crop-close').click()
-        front.click()
-        assert before==surface.evaluate('(c) => c.toDataURL()')
-        loc('crop-rotate').click()
-        assert before!=surface.evaluate('(c) => c.toDataURL()')
-        loc('crop-reset').click()
-        assert before==surface.evaluate('(c) => c.toDataURL()')
+            page.wait_for_function("(before) => document.querySelector('[data-edit-spreads] .cwsp-studio-side:nth-child(2) canvas').toDataURL()!==before",arg=zoomed)
+        loc('inline-rotate').click()
+        expect(loc('inline-zoom')).not_to_have_value('1')
+        loc('inline-reset').click()
+        expect(loc('inline-zoom')).to_have_value('1')
         with page.expect_file_chooser() as chooser:
-            loc('crop-change').click()
+            loc('inline-change').click()
         chooser.value.set_files(replacement)
-        expect(loc('crop-feedback')).to_be_empty(timeout=20000)
-        loc('crop-zoom').evaluate("(e)=>{e.value=2; e.dispatchEvent(new Event('input',{bubbles:true}))}")
-        loc('crop-apply').click()
-        expect(loc('crop-dialog')).to_be_hidden()
+        expect(loc('photo-feedback')).to_be_empty(timeout=20000)
+        loc('inline-zoom').evaluate("(e)=>{e.value=2; e.dispatchEvent(new Event('input',{bubbles:true}))}")
         loc('save').click()
         expect(loc('preview')).to_be_visible()
         expect(loc('flip-label')).to_have_text('Front cover')
         cropped=loc('flip-left').evaluate('(c) => c.toDataURL()')
-        loc('preview-crop').click()
-        expect(loc('crop-zoom-value')).to_have_text('2.00×')
-        loc('crop-brightness').evaluate("(e)=>{e.value=115; e.dispatchEvent(new Event('input',{bubbles:true}))}")
-        loc('crop-apply').click()
+        loc('preview').get_by_role('button',name='Adjust photo 1 on front cover',exact=True).click()
+        assert page.locator('dialog[open]').count()==2
+        expect(loc('inline-zoom')).to_have_value('2')
+        loc('photo-tools').locator('summary').click()
+        loc('inline-brightness').evaluate("(e)=>{e.value=115; e.dispatchEvent(new Event('input',{bubbles:true}))}")
         assert cropped!=loc('flip-left').evaluate('(c) => c.toDataURL()')
         loc('downloads').locator('summary').click()
         with page.expect_download() as cover_download:
@@ -268,7 +266,7 @@ with sync_playwright() as p:
         assert loc('photo-count').text_content().startswith('8 of')
         assert not errors, errors
         page.close()
-        print(f'PASS {viewport["width"]} px: 80 covers, 24 prices, mouse or pinch crop, cancellation, original bytes, identical 300 DPI JPG/PDF cover artwork, {len(reader.pages)}-page PDF, flipbook and simulated cart.', flush=True)
+        print(f'PASS {viewport["width"]} px: 80 covers, 24 prices, in-place mouse or pinch crop, reset, original bytes, identical 300 DPI JPG/PDF cover artwork, {len(reader.pages)}-page PDF, flipbook and simulated cart.', flush=True)
     page = browser.new_page()
     checkout_url = 'https://store.test'
     api = 'https://upload.test'

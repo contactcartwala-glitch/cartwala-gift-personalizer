@@ -109,6 +109,7 @@
       </div>
       <div class="cwsp-upload-summary"><div><strong data-upload-summary></strong><p class="cwsp-muted" data-upload-note></p></div><output data-upload-price></output></div>
       <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
+      <div data-upload-photo-tools></div>
       <div class="cwsp-uploads" data-uploads></div>
       <button type="button" class="cwsp-primary" data-create-album>Auto Design my book →</button>
     </div>
@@ -122,12 +123,12 @@
       </nav>
       <div class="cwsp-edit-book">
         <div class="cwsp-edit-bar">
-          <div><strong>Cartwala Giftshop</strong><p class="cwsp-muted">Click a photo to crop or zoom.</p></div>
+          <div><strong>Cartwala Giftshop</strong><p class="cwsp-muted">Drag a photo to move it. Pinch or scroll to zoom.</p></div>
           <div class="cwsp-row"><button type="button" data-save>Preview album</button><button type="button" class="cwsp-primary" data-editor-cart>Add to cart</button></div>
         </div>
         <div class="cwsp-edit-spreads" data-edit-spreads></div>
       </div>
-      <div class="cwsp-controls">
+      <div class="cwsp-controls" data-studio-photo-tools>
         <div class="cwsp-tool-panel" data-tool-panel="size" hidden>
           <label>Album size <select data-edit-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
           <label>Orientation <select data-edit-orientation><option>Portrait</option><option>Landscape</option></select></label>
@@ -164,13 +165,14 @@
   <div class="cwsp-dialog-book" tabindex="0" aria-label="Album pages. Swipe or use the arrow keys to turn pages.">
     <button type="button" data-flip-prev aria-label="Previous spread">←</button>
     <div class="cwsp-spread" data-spread>
-      <div class="cwsp-bound cwsp-flip-first"><canvas data-flip-left role="img" aria-label="First page"></canvas></div>
-      <div class="cwsp-bound cwsp-flip-second" data-flip-other hidden><canvas data-flip-right role="img" aria-label="Second page"></canvas></div>
+      <div class="cwsp-bound cwsp-flip-first"><canvas data-flip-left role="img" aria-label="First page"></canvas><div class="cwsp-photo-hits"></div></div>
+      <div class="cwsp-bound cwsp-flip-second" data-flip-other hidden><canvas data-flip-right role="img" aria-label="Second page"></canvas><div class="cwsp-photo-hits"></div></div>
     </div>
     <button type="button" data-flip-next aria-label="Next spread">→</button>
   </div>
   <p class="cwsp-muted cwsp-flip-label" data-flip-label aria-live="polite"></p>
-  <p class="cwsp-muted cwsp-preview-help">Swipe or use the arrows to turn pages.</p>
+  <p class="cwsp-muted cwsp-preview-help" data-preview-help></p>
+  <div data-preview-photo-tools></div>
   <p class="cwsp-muted" data-quality hidden></p>
   <div class="cwsp-row cwsp-preview-modes" aria-label="Preview background"><button type="button" data-preview-mode="light" aria-pressed="true">Light</button><button type="button" data-preview-mode="dark" aria-pressed="false">Dark</button></div>
   <details class="cwsp-downloads" data-downloads>
@@ -182,39 +184,26 @@
     <label>Original photos <select data-original aria-label="Download original photo"></select></label>
     </div>
   </details>
-  <div class="cwsp-row cwsp-dialog-actions"><button type="button" data-edit>Edit again</button><button type="button" data-preview-crop>Edit this page</button><button type="button" data-preview-confirm>Save &amp; continue</button><button type="button" class="cwsp-primary" data-cart>Add to Cart</button></div>
+  <div class="cwsp-row cwsp-dialog-actions"><button type="button" data-edit>Edit again</button><button type="button" data-preview-confirm>Save &amp; continue</button><button type="button" class="cwsp-primary" data-cart>Add to Cart</button></div>
   <progress data-preview-progress hidden value="0" max="100" aria-label="Preparing print files"></progress>
   <p class="cwsp-status" data-preview-status role="status" aria-live="polite"></p>
 </dialog>
 
 
-<dialog class="cwsp-dialog cwsp-photo-crop" data-crop-dialog aria-labelledby="cwsp-crop-heading">
-  <div class="cwsp-dialog-head"><h2 id="cwsp-crop-heading">Crop photo</h2><button type="button" data-crop-close aria-label="Close crop">×</button></div>
-  <div class="cwsp-crop-body">
-    <div class="cwsp-crop-main">
-      <p data-crop-position class="cwsp-muted"></p>
-      <div class="cwsp-crop-frame">
-        <canvas data-crop-surface tabindex="0" role="img" aria-label="Crop area. Pinch or use the mouse wheel to zoom. Drag to position."></canvas>
-      </div>
-      <p class="cwsp-muted">Pinch or scroll to zoom. Drag to position the photo.</p>
-    </div>
-    <div class="cwsp-crop-controls">
-      <div class="cwsp-row">
-        <button type="button" data-crop-change>Change photo</button>
-        <input type="file" data-crop-file accept="image/*,.heic,.heif" hidden>
-        <button type="button" data-crop-rotate>Rotate 90°</button>
-      </div>
-      <label>Zoom <output data-crop-zoom-value></output><input data-crop-zoom type="range" min="1" max="6" step="0.01" value="1"></label>
-      <label>Brightness <output data-crop-brightness-value></output><input data-crop-brightness type="range" min="50" max="150" value="100"></label>
-      <label>Contrast <output data-crop-contrast-value></output><input data-crop-contrast type="range" min="50" max="150" value="100"></label>
-      <label>Saturation <output data-crop-saturation-value></output><input data-crop-saturation type="range" min="0" max="200" value="100"></label>
-      <p class="cwsp-muted" data-crop-resolution></p>
-      <p class="cwsp-status" data-crop-feedback role="status" aria-live="polite"></p>
-      <div class="cwsp-row">
-        <button type="button" data-crop-reset>Reset</button>
-        <button type="button" class="cwsp-primary" data-crop-apply>Apply crop</button>
-        <button type="button" data-crop-apply-next>Apply &amp; next photo</button>
-      </div>
-    </div>
+<div class="cwsp-photo-tools" data-photo-tools hidden aria-label="Selected photo tools">
+  <header><strong data-photo-selected></strong><button type="button" data-inline-hide aria-label="Hide photo controls">×</button></header>
+  <div class="cwsp-row">
+    <button type="button" data-inline-change>Change photo</button>
+    <input type="file" data-inline-file accept="image/*,.heic,.heif" hidden>
+    <button type="button" data-inline-rotate>Rotate 90°</button>
+    <button type="button" data-inline-reset>Reset crop</button>
   </div>
-</dialog>
+  <label>Zoom <output></output><input type="range" data-inline-zoom min="1" max="6" step="0.01" value="1"></label>
+  <details>
+    <summary>Photo adjustments</summary>
+    <label>Brightness <output></output><input type="range" data-inline-brightness min="50" max="150" value="100"></label>
+    <label>Contrast <output></output><input type="range" data-inline-contrast min="50" max="150" value="100"></label>
+    <label>Saturation <output></output><input type="range" data-inline-saturation min="0" max="200" value="100"></label>
+  </details>
+  <p class="cwsp-muted" data-photo-feedback role="status"></p>
+</div>

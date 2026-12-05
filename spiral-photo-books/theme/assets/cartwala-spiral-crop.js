@@ -1,167 +1,178 @@
 (() => {
-  const {drawCrop,placement} = window.CartwalaSpiralRender;
+  const {placement} = window.CartwalaSpiralRender;
   const defaults = {zoom:1,panX:0,panY:0,rotation:0,brightness:100,contrast:100,saturation:100};
-  const minZoom=1, maxZoom=6;
-  const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
-  const midpoint = (a,b) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-  const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+  const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+  const center = (a,b) => b ? [(a[0]+b[0])/2,(a[1]+b[1])/2] : a;
+  const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
+
+  function transform(photo, initial, w, h, before, after, requestedZoom) {
+    const zoom = clamp(requestedZoom,1,6);
+    const old = placement(initial,w,h);
+    const room = placement({...initial,zoom},w,h);
+    const ratio = zoom / (initial.zoom || 1);
+    const left = after[0]+(old.x-before[0])*ratio-w/2;
+    const top = after[1]+(old.y-before[1])*ratio-h/2;
+    Object.assign(photo,{zoom,
+      panX:room.roomX ? clamp(left*200/room.roomX,-100,100) : 0,
+      panY:room.roomY ? clamp(top*200/room.roomY,-100,100) : 0});
+  }
 
   function mount(root,{entry,apply,decode}) {
-    const $=(key)=>root.querySelector(`[data-${key}]`);
-    const dialog=$('crop-dialog'), canvas=$('crop-surface');
-    const points=new Map();
-    let current;
-    let gesture;
-    let replacing=false;
-    const controls = [
-      ['crop-zoom','zoom'],['crop-brightness','brightness'],
-      ['crop-contrast','contrast'],['crop-saturation','saturation']
-    ];
+    const $ = key => root.querySelector(`[data-${key}]`);
+    const bar = $('photo-tools');
+    const feedback = $('photo-feedback');
+    const fields = [['zoom','zoom'],['brightness','brightness'],['contrast','contrast'],['saturation','saturation']];
+    let active, pending = false;
 
-    function repaint() {
-      if (!current) return;
-      const {photo,width,height}=current;
-      drawCrop(canvas,photo,width,height);
-      $('crop-position').textContent=`Photo ${current.index+1} of ${current.count} · ${current.label}`;
-      for(const [id,key] of controls) {
-        $(id).value=photo[key];
-        $(id+'-value').textContent=key==='zoom' ? `${photo.zoom.toFixed(2)}×` : `${photo[key]}%`;
+    function update() {
+      const found = active && entry(active.index);
+      if (!found) return;
+      $('photo-selected').textContent = `Photo ${active.index+1} · ${found.label}`;
+      for (const [field,key] of fields) {
+        const input = $('inline-'+field);
+        input.value = found.photo[key] ?? defaults[key];
+        input.closest('label').querySelector('output').textContent =
+          key === 'zoom' ? `${Number(input.value).toFixed(2)}×` : `${input.value}%`;
       }
-      $('crop-apply-next').disabled=replacing || !entry(current.index+1);
-      const source=placement({...photo,image:{width:photo.width,height:photo.height}},current.area.w,current.area.h);
-      const dpi=300/source.scale;
-      $('crop-resolution').textContent=dpi<180 ? 'This crop may print soft. Zoom out or use a higher-resolution photo.' : '';
     }
 
-    function open(index) {
-      const found=entry(index);
-      if (!found || replacing) return false;
-      const {w,h}=found.area;
-      const scale=900/Math.max(w,h);
-      current={...found,index,width:Math.max(1,Math.round(w*scale)),height:Math.max(1,Math.round(h*scale)),
-        photo:{...defaults,...found.photo}};
-      points.clear();
-      gesture=null;
-      $('crop-feedback').textContent='';
-      repaint();
-      if(!dialog.open) dialog.showModal();
-      canvas.focus({preventScroll:true});
+    function select(index, host, surface) {
+      if (pending || !entry(index)) return false;
+      if (active?.surface !== surface) active?.surface?.removeAttribute('data-photo-active');
+      active = {index,host,surface};
+      surface?.setAttribute('data-photo-active','');
+      if (bar.parentElement !== host) host.append(bar);
+      bar.hidden = false;
+      feedback.textContent = '';
+      update();
       return true;
     }
 
-    function canvasPoint(clientX,clientY) {
-      const rect=canvas.getBoundingClientRect();
-      return {x:(clientX-rect.left)*canvas.width/rect.width,y:(clientY-rect.top)*canvas.height/rect.height};
+    function clear() {
+      active?.surface?.removeAttribute('data-photo-active');
+      active = null;
+      bar.hidden = true;
     }
 
-    function transform(initial,anchor,target,zoom) {
-      const w=canvas.width,h=canvas.height;
-      const old=placement(initial,w,h);
-      const z=clamp(zoom,minZoom,maxZoom);
-      const room=placement({...initial,zoom:z},w,h);
-      const ratio=z/initial.zoom;
-      const centerX=target.x+(old.x-anchor.x)*ratio;
-      const centerY=target.y+(old.y-anchor.y)*ratio;
-      Object.assign(current.photo,{
-        zoom:z,
-        panX:room.roomX ? clamp((centerX-w/2)*200/room.roomX,-100,100) : 0,
-        panY:room.roomY ? clamp((centerY-h/2)*200/room.roomY,-100,100) : 0
-      });
-      repaint();
+    function edit(action) {
+      if (!active || pending) return;
+      const found = entry(active.index);
+      if (!found) return;
+      action(found.photo,found.area);
+      apply(active.index,found.photo,true);
+      update();
     }
 
-    function startGesture() {
-      const [a,b]=points.values();
-      gesture=a ? {initial:{...current.photo},center:b ? midpoint(a,b) : a,distance:b ? Math.max(1,distance(a,b)) : null} : null;
-    }
-
-    canvas.addEventListener('pointerdown',event=>{
-      if (!current || replacing || (event.pointerType==='mouse' && event.button!==0) || points.size>=2) return;
-      event.preventDefault();
-      points.set(event.pointerId,canvasPoint(event.clientX,event.clientY));
-      canvas.setPointerCapture(event.pointerId);
-      startGesture();
-    });
-    canvas.addEventListener('pointermove',event=>{
-      if (!gesture || replacing || !points.has(event.pointerId)) return;
-      event.preventDefault();
-      points.set(event.pointerId,canvasPoint(event.clientX,event.clientY));
-      const [a,b]=points.values();
-      const zoom=b ? gesture.initial.zoom*distance(a,b)/gesture.distance : gesture.initial.zoom;
-      transform(gesture.initial,gesture.center,b ? midpoint(a,b) : a,zoom);
-    });
-    for(const type of ['pointerup','pointercancel','lostpointercapture']) {
-      canvas.addEventListener(type,event=>{if(points.delete(event.pointerId)) startGesture();});
-    }
-    canvas.addEventListener('wheel',event=>{
-      if(!current || replacing) return;
-      event.preventDefault();
-      const point=canvasPoint(event.clientX,event.clientY);
-      const delta=event.deltaY*(event.deltaMode===1 ? 16 : event.deltaMode===2 ? canvas.clientHeight : 1);
-      transform({...current.photo},point,point,current.photo.zoom*Math.exp(-delta*.002));
-    },{passive:false});
-    canvas.addEventListener('keydown',event=>{
-      if(!current || replacing) return;
-      const center={x:canvas.width/2,y:canvas.height/2};
-      const keys={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
-      if(event.key==='+' || event.key==='=' || event.key==='-') {
-        const factor=event.key==='-' ? 1/1.12 : 1.12;
-        transform({...current.photo},center,center,current.photo.zoom*factor);
-      } else if(Object.hasOwn(keys,event.key)) {
-        const [x,y]=keys[event.key];
-        transform({...current.photo},center,{x:center.x+x,y:center.y+y},current.photo.zoom);
-      } else return;
-      event.preventDefault();
-    });
-    for(const [id,key] of controls) {
-      $(id).addEventListener('input',()=>{
-        if(!current || replacing) return;
-        if(key==='zoom') {
-          const center={x:canvas.width/2,y:canvas.height/2};
-          transform({...current.photo},center,center,Number($(id).value));
-        } else {
-          current.photo[key]=Number($(id).value);
-          repaint();
-        }
+    for (const [field,key] of fields) {
+      $('inline-'+field).addEventListener('input',event => {
+        const value = Number(event.target.value);
+        edit((photo,{w,h}) => {
+          const middle = [w/2,h/2];
+          if (key === 'zoom') transform(photo,{...defaults,...photo},w,h,middle,middle,value);
+          else photo[key] = value;
+        });
       });
     }
-    $('crop-rotate').addEventListener('click',()=>{
-      if(!current || replacing) return;
-      Object.assign(current.photo,{rotation:(current.photo.rotation+90)%360,panX:0,panY:0});
-      repaint();
+    $('inline-rotate').addEventListener('click',()=>edit(photo=>{
+      Object.assign(photo,{rotation:((photo.rotation || 0)+90)%360,panX:0,panY:0});
+    }));
+    $('inline-reset').addEventListener('click',()=>edit(photo=>Object.assign(photo,defaults)));
+    $('inline-hide').addEventListener('click',()=>{
+      const target=active?.surface;
+      clear();
+      target?.focus({preventScroll:true});
     });
-    $('crop-reset').addEventListener('click',()=>{if(current && !replacing){Object.assign(current.photo,defaults);repaint();}});
-    $('crop-change').addEventListener('click',()=>$('crop-file').click());
-    $('crop-file').addEventListener('change',async event=>{
+    $('inline-change').addEventListener('click',()=>$('inline-file').click());
+    $('inline-file').addEventListener('change',async event=>{
       const file=event.target.files[0];
       event.target.value='';
-      if(!file || !current || replacing) return;
-      replacing=true;
-      $('crop-apply').disabled=true;
-      $('crop-apply-next').disabled=true;
-      $('crop-feedback').textContent='Opening photo…';
+      if (!active || !file || pending) return;
+      const selection = active;
+      pending = true;
+      $('inline-change').disabled = true;
+      feedback.textContent = 'Opening photo…';
       try {
-        current.photo={...defaults,...await decode(file,current.index)};
-        $('crop-feedback').textContent='';
+        const photo = await decode(file,selection.index);
+        if (active === selection) {
+          apply(selection.index,photo,true);
+          feedback.textContent = '';
+          update();
+        }
       } catch (error) {
-        $('crop-feedback').textContent=error.message;
+        if (active === selection) feedback.textContent = error.message;
       } finally {
-        replacing=false;
-        $('crop-apply').disabled=false;
-        repaint();
+        pending = false;
+        $('inline-change').disabled = false;
       }
     });
-    function commit(next) {
-      if(!current || replacing) return;
-      apply(current.index,current.photo);
-      if(!next || !open(current.index+1)) dialog.close();
+
+    function bind(surface,index,host,canEdit) {
+      const points = new Map();
+      let gesture;
+      function point(event) {
+        const rect = surface.getBoundingClientRect();
+        return [event.clientX-rect.left,event.clientY-rect.top];
+      }
+      function baseline() {
+        const [a,b] = points.values();
+        gesture = a ? {initial:{...defaults,...entry(index)?.photo},anchor:center(a,b),
+          distance:b ? Math.max(1,distance(a,b)) : null} : null;
+      }
+      function adjust(initial,before,after,zoom) {
+        const found = entry(index);
+        if (!found) return;
+        transform(found.photo,initial,surface.clientWidth,surface.clientHeight,before,after,zoom);
+        apply(index,found.photo,false);
+        update();
+      }
+      surface.addEventListener('click',()=>{if(canEdit()) select(index,host,surface);});
+      surface.addEventListener('pointerdown',event=>{
+        if (!canEdit() || pending || (event.pointerType==='mouse' && event.button!==0) || points.size>=2) return;
+        if (!points.size && !select(index,host,surface)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        surface.focus({preventScroll:true});
+        points.set(event.pointerId,point(event));
+        surface.setPointerCapture(event.pointerId);
+        baseline();
+      });
+      surface.addEventListener('pointermove',event=>{
+        if (!gesture || !points.has(event.pointerId) || !canEdit()) return;
+        event.stopPropagation();
+        points.set(event.pointerId,point(event));
+        const [a,b] = points.values();
+        const zoom = b ? gesture.initial.zoom*distance(a,b)/gesture.distance : gesture.initial.zoom;
+        adjust(gesture.initial,gesture.anchor,center(a,b),zoom);
+      });
+      for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+        surface.addEventListener(type,event=>{
+          if (!points.delete(event.pointerId)) return;
+          event.stopPropagation();
+          baseline();
+        });
+      }
+      surface.addEventListener('wheel',event=>{
+        if (!canEdit() || !select(index,host,surface)) return;
+        event.preventDefault();
+        const p = point(event);
+        const initial = {...defaults,...entry(index).photo};
+        const delta = event.deltaY*(event.deltaMode===1 ? 16 : event.deltaMode===2 ? surface.clientHeight : 1);
+        adjust(initial,p,p,initial.zoom*Math.exp(-delta*.002));
+      },{passive:false});
+      surface.addEventListener('keydown',event=>{
+        const offsets = {ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+        const d = offsets[event.key];
+        const factor = event.key==='-' ? 1/1.12 : ['+','='].includes(event.key) ? 1.12 : 1;
+        if ((!d && factor===1) || !canEdit() || !select(index,host,surface)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const p = [surface.clientWidth/2,surface.clientHeight/2];
+        adjust({...defaults,...entry(index).photo},p,d ? [p[0]+d[0],p[1]+d[1]] : p,
+          (entry(index).photo.zoom || 1)*factor);
+      });
     }
-    $('crop-apply').addEventListener('click',()=>commit(false));
-    $('crop-apply-next').addEventListener('click',()=>commit(true));
-    $('crop-close').addEventListener('click',()=>{if(!replacing) dialog.close();});
-    dialog.addEventListener('cancel',event=>{if(replacing) event.preventDefault();});
-    dialog.addEventListener('close',()=>{current=null;points.clear();gesture=null;});
-    return {open};
+    return {bind,select,clear};
   }
-  window.CartwalaSpiralCrop={mount};
+
+  window.CartwalaSpiralCrop = {mount};
 })();

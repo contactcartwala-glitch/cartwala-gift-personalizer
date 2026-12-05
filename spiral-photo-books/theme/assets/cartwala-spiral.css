@@ -287,33 +287,25 @@
 .cwsp .cwsp-product-info [data-start-design] {width:100%;border-radius:999px;background:#ff6900!important;border-color:#ff6900!important}
 .cwsp-studio-art {aspect-ratio:var(--cwsp-page-ratio);position:relative;background:#fff}
 .cwsp-photo-hits {position:absolute;inset:0;pointer-events:none}
-.cwsp .cwsp-photo-hits button {
-  position:absolute;display:grid;place-items:center;width:auto;height:auto;min-height:0;aspect-ratio:auto;
-  padding:.2rem!important;border:1px solid transparent!important;background:transparent!important;color:transparent!important;
-  pointer-events:auto;cursor:zoom-in;font-size:.83rem;
+ .cwsp .cwsp-photo-hits button {
+  position:absolute;display:block;width:auto;height:auto;min-height:0;aspect-ratio:auto;
+  padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;
+  pointer-events:auto;cursor:grab;touch-action:none;user-select:none;
 }
-.cwsp .cwsp-photo-hits button:is(:hover,:focus-visible) {border-color:#f38534!important;background:#231a1450!important;color:#fff!important}
+.cwsp .cwsp-photo-hits button:is(:focus-visible,[data-photo-active]) {outline:2px solid #ff6900;outline-offset:-2px}
+.cwsp .cwsp-photo-hits button:active {cursor:grabbing}
 .cwsp .cwsp-photo-hits button::after,.cwsp .cwsp-photo-hits button::before {content:none!important}
-.cwsp .cwsp-photo-crop {max-width:920px}
-.cwsp-crop-body {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1rem;padding:1rem}
-.cwsp-crop-main,.cwsp-crop-controls {display:grid;align-content:start;min-width:0;gap:.6rem}
-.cwsp-crop-frame {display:grid;place-items:center;background:#eeece9;padding:.55rem;border-radius:6px}
-.cwsp [data-crop-surface] {
-  display:block;width:auto;height:auto;max-width:100%;max-height:57dvh;object-fit:contain;
-  touch-action:none;user-select:none;cursor:grab;box-shadow:0 2px 9px #261e1830;
-}
-.cwsp [data-crop-surface]:active {cursor:grabbing}
-.cwsp-crop-controls label output {display:inline;color:var(--cwsp-orange-dark)}
-.cwsp-crop-controls :is([data-crop-resolution],[data-crop-feedback]):empty {display:none}
-.cwsp-preview-dialog:not(:has([data-preview-crop][hidden])) canvas {cursor:zoom-in}
-@media(max-width:760px) {
-  .cwsp .cwsp-card-picture {height:auto}
-  .cwsp-card-picture canvas {max-height:none}
-  .cwsp-crop-body {grid-template-columns:minmax(0,1fr)}
-  .cwsp [data-crop-surface] {max-height:43dvh}
-  .cwsp .cwsp-photo-hits button {font-size:.74rem}
-}
-
+.cwsp-photo-tools {display:grid;gap:.4rem;border:1px solid #dedbd7;border-radius:8px;padding:.6rem;background:#fff;color:#161616}
+.cwsp-photo-tools strong {font-size:.82rem}
+.cwsp .cwsp-photo-tools button {min-height:33px;font-size:.74rem;padding:.3rem .5rem}
+.cwsp-photo-tools output {display:inline;color:#af4400}
+.cwsp-photo-tools details {font-size:.8rem}
+.cwsp-photo-tools details label {margin-top:.3rem}
+.cwsp-photo-tools [data-photo-feedback]:empty {display:none}
+.cwsp-controls .cwsp-photo-tools {grid-row:1}
+.cwsp-preview-dialog [data-preview-photo-tools] {max-width:560px;margin:.45rem auto}
+.cwsp :is([data-upload-photo-tools],[data-preview-photo-tools]):is(:empty,:has(> [data-photo-tools][hidden])) {display:none}
+.cwsp .cwsp-photo-tile canvas {height:100%;object-fit:contain;background:#e9e7e4}
 .cwsp .cwsp-card {position:relative;border:0;border-radius:10px;box-shadow:0 0 0 1px #e9e9e9}
 .cwsp-design-count {margin-bottom:.35rem!important}
 .cwsp .cwsp-grid {gap:clamp(.65rem,1.45vw,1.25rem)}
@@ -337,3 +329,37 @@
 .cwsp-preview-dialog[data-mode=dark] .cwsp-muted {color:#ececf0}
 .cwsp-preview-dialog[data-mode=dark] :is(button,select):not(.cwsp-primary) {background:#3b3c42;color:#fff;border-color:#595a62}
 .cwsp-preview-help {text-align:center;margin-top:.25rem!important}
+
+.cwsp-card-picture[data-book-scene],.cwsp-product-scene[data-book-scene] {
+  background-size:200% 200%;
+  background-position:0 0;
+}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)[data-book-scene="1"] {background-position:100% 0}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)[data-book-scene="2"] {background-position:0 100%}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)[data-book-scene="3"] {background-position:100% 100%}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)::before {
+  content:"";position:absolute;z-index:-1;left:13%;right:7%;top:82%;height:10%;
+  background:radial-gradient(ellipse,#261d1580 0%,#31271948 40%,transparent 72%);transform:rotate(-2deg);
+}
+.cwsp .cwsp-product-scene[data-book-orientation=Portrait] .cwsp-product-book {width:38%}
+.cwsp .cwsp-product-scene[data-book-orientation=Portrait]::before {left:24%;right:16%;top:85%}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene) .cwsp-bound {
+  transform:perspective(1050px) translateY(5%) rotateY(-8deg) rotateZ(-2deg);
+  filter:drop-shadow(4px 5px 4px #241b153d);
+}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)[data-book-pose="1"] .cwsp-bound {
+  transform:perspective(1050px) translateY(5%) rotateY(5deg) rotateZ(1deg);
+}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene)[data-book-pose="2"] .cwsp-bound {
+  transform:perspective(1050px) translateY(5%) rotateY(-3deg) rotateZ(-1deg);
+}
+.cwsp :is(.cwsp-card-picture,.cwsp-product-scene) canvas {
+  box-shadow:1px 1px 0 #f8f4ea,2px 2px 0 #aba396,3px 3px 0 #eee8dc,4px 4px 0 #beb5a8,5px 5px 0 #e0d7ca;
+}
+.cwsp-photo-tools > header {display:flex;justify-content:space-between;align-items:center;gap:.4rem}
+@media(max-width:780px) {
+  .cwsp .cwsp-controls > .cwsp-photo-tools {
+    position:fixed;z-index:5;bottom:.5rem;left:.5rem;right:.5rem;
+    max-height:38dvh;overflow:auto;box-shadow:0 3px 16px #0003;
+  }
+}
