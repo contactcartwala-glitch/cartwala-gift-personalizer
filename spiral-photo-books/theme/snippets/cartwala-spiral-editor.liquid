@@ -51,51 +51,108 @@
 <dialog class="cwsp-dialog cwsp-editor-dialog" data-album-editor aria-labelledby="cwsp-editor-title">
   <div class="cwsp-dialog-head">
     <button type="button" data-stage-back aria-label="Previous step">‹</button>
-    <h2 id="cwsp-editor-title" data-stage-title>Book setup</h2>
+    <h2 id="cwsp-editor-title" data-stage-title>Your Book</h2>
     <button type="button" data-editor-close aria-label="Close editor">×</button>
   </div>
   <nav class="cwsp-steps" aria-label="Album design steps">
-    <button type="button" data-step="1"><span>1</span> Book setup</button>
-    <button type="button" data-step="2"><span>2</span> Upload photos</button>
-    <button type="button" data-step="3"><span>3</span> Edit album</button>
+    <button type="button" data-step="1"><span>1</span> Your Book</button>
+    <button type="button" data-step="2"><span>2</span> Upload Photos</button>
+    <button type="button" data-step="3"><span>3</span> Edit Your Book</button>
     <button type="button" data-step="4"><span>4</span> Preview</button>
   </nav>
   <div class="cwsp-workspace">
+    <p class="cwsp-status" data-status role="status" aria-live="polite"></p>
+    <aside class="cwsp-resume" data-resume hidden>
+      <p>A previous spiral album is saved on this device.</p>
+      <div class="cwsp-row"><button type="button" data-resume-yes>Resume album</button><button type="button" data-resume-no>Start fresh</button></div>
+    </aside>
     <div class="cwsp-plan" data-stage="1">
-      <h3>Plan your album</h3>
-      <label>Photos per inner page
-        <select data-photos-per-page><option value="1">1 photo</option><option value="2" selected>2 photos</option><option value="4">4 photos</option><option value="6">6 photos</option></select>
-      </label>
+      <h3>How many photos?</h3>
+      <div class="cwsp-plan-counter">
+        <button type="button" data-plan-minus aria-label="One fewer photo">−</button>
+        <input type="number" data-plan-number min="2" max="242" value="12" aria-label="Planned photo count">
+        <button type="button" data-plan-plus aria-label="One more photo">+</button>
+      </div>
+      <input type="range" data-plan-range min="2" max="242" value="12" aria-label="Planned photo count slider">
       <p class="cwsp-muted" data-plan></p>
-      <p>Use the first and last photos for the covers. The rest are arranged on the inside pages.</p>
-      <button type="button" class="cwsp-primary" data-next-upload>Continue to upload</button>
+      <label>Photos per page
+        <select data-photos-per-page hidden><option value="1">1 photo</option><option value="2" selected>2 photos</option><option value="4">4 photos</option><option value="6">6 photos</option></select>
+      </label>
+      <div class="cwsp-layouts" aria-label="Photos per page">
+        <button type="button" data-layout-count="1"><span class="cwsp-layout-icon" aria-hidden="true"></span>1 per page</button>
+        <button type="button" data-layout-count="2"><span class="cwsp-layout-icon" aria-hidden="true"><i></i></span>2 per page</button>
+        <button type="button" data-layout-count="4"><span class="cwsp-layout-icon" aria-hidden="true"><i></i><i></i><i></i></span>4 per page</button>
+        <button type="button" data-layout-count="6"><span class="cwsp-layout-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>6 per page</button>
+      </div>
+      <div class="cwsp-plan-options">
+        <h4>Album size &amp; pages</h4>
+        <label>Album size <select data-plan-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
+        <label>Album orientation <select data-plan-orientation><option>Portrait</option><option>Landscape</option></select></label>
+        <label>Inner pages <select data-plan-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
+      </div>
+      <div class="cwsp-total"><strong>Book total</strong><output data-plan-price></output></div>
+      <button type="button" class="cwsp-primary" data-next-upload>Next · Upload photos →</button>
     </div>
     <div class="cwsp-import" data-stage="2" hidden>
+      <div class="cwsp-upload-heading"><h3>Upload your photos</h3><p class="cwsp-muted" data-photo-count></p></div>
       <div class="cwsp-upload-area">
-        <h3>Upload your photos</h3>
-        <p class="cwsp-muted">Choose JPG, PNG, WebP or HEIC photos.</p>
-        <button class="cwsp-primary" type="button" data-upload-button>Select photos</button>
+        <button type="button" data-upload-button>＋ Add More Photos</button>
         <input data-upload type="file" accept="image/*,.heic,.heif" multiple hidden>
       </div>
-      <p class="cwsp-muted" data-photo-count></p>
+      <div class="cwsp-upload-summary"><strong data-upload-summary></strong><output data-upload-price></output></div>
       <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
       <div class="cwsp-uploads" data-uploads></div>
-      <button type="button" class="cwsp-primary" data-create-album>Create album</button>
+      <button type="button" class="cwsp-primary" data-create-album>Auto Design my book →</button>
     </div>
     <div class="cwsp-work" data-stage="3" hidden>
-      <div class="cwsp-stage">
-        <div class="cwsp-bound" data-editor-book><canvas data-page-canvas role="img" aria-label="Book page preview"></canvas></div>
-        <div class="cwsp-nav">
-          <button type="button" data-prev aria-label="Previous page">‹</button>
-          <label><span class="cwsp-sr">Jump to page</span><select data-page aria-label="Jump to page"></select></label>
-          <button type="button" data-next aria-label="Next page">›</button>
+      <nav class="cwsp-tools" aria-label="Album editor tools">
+        <button type="button" data-add-photos><b aria-hidden="true">+</b>Add</button>
+        <button type="button" data-tool="arrange"><b aria-hidden="true">▣</b>Arrange</button>
+        <button type="button" data-tool="size"><b aria-hidden="true">▥</b>Size</button>
+        <button type="button" data-tool="design"><b aria-hidden="true">♧</b>Design</button>
+        <button type="button" data-tool="options" aria-pressed="true"><b aria-hidden="true">⚙</b>Options</button>
+      </nav>
+      <div class="cwsp-edit-book">
+        <div class="cwsp-edit-bar">
+          <strong>Cartwala Giftshop</strong>
+          <div class="cwsp-row"><button type="button" data-save>Preview album</button><button type="button" class="cwsp-primary" data-editor-cart>Add to cart</button></div>
         </div>
+        <div class="cwsp-edit-spreads" data-edit-spreads></div>
       </div>
       <div class="cwsp-controls">
-        <div class="cwsp-row">
-          <button type="button" data-add-photos>Add photos</button>
-          <button type="button" data-auto>Auto-arrange</button>
+        <div class="cwsp-tool-panel" data-tool-panel="size" hidden>
+          <label>Album size <select data-edit-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
+          <label>Orientation <select data-edit-orientation><option>Portrait</option><option>Landscape</option></select></label>
+          <label>Inner pages <select data-edit-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
+          <p class="cwsp-muted" data-edit-trim></p>
         </div>
+        <div class="cwsp-tool-panel" data-tool-panel="arrange" hidden>
+          <button type="button" data-auto>Auto-arrange</button>
+          <div class="cwsp-arrange" data-arrange-list></div>
+        </div>
+        <div class="cwsp-tool-panel" data-tool-panel="design" hidden>
+          <label>Theme <select data-edit-theme></select></label>
+          <label>Album design <select data-edit-design></select></label>
+        </div>
+        <div class="cwsp-tool-panel" data-tool-panel="options">
+          <label>Photos per page <select data-edit-layout><option value="1">1 photo</option><option value="2">2 photos</option><option value="4">4 photos</option><option value="6">6 photos</option></select></label>
+          <div class="cwsp-text">
+            <label>Cover title <input data-name maxlength="42"></label>
+            <label>Names, date or short message <input data-date maxlength="30"></label>
+            <label>Back cover message <textarea data-message maxlength="100" rows="2"></textarea></label>
+            <label>Title size <input data-title-size type="range" min="60" max="145" value="100"></label>
+            <label>Title rotation <input data-title-rotation type="range" min="-30" max="30" value="0"></label>
+            <label class="cwsp-check"><input type="checkbox" data-background checked> Theme background</label>
+            <label class="cwsp-check"><input type="checkbox" data-decorations checked> Photo decorations</label>
+          </div>
+        </div>
+        <div class="cwsp-stage" data-crop-tools hidden>
+          <div class="cwsp-bound" data-editor-book><canvas data-page-canvas role="img" aria-label="Book page preview"></canvas></div>
+          <div class="cwsp-nav">
+            <button type="button" data-prev aria-label="Previous page">‹</button>
+            <label><span class="cwsp-sr">Jump to page</span><select data-page aria-label="Jump to page"></select></label>
+            <button type="button" data-next aria-label="Next page">›</button>
+          </div>
         <div class="cwsp-crops" data-crops hidden>
           <label>Photo on this page <select data-slot aria-label="Photo on this page"></select></label>
           <label>Zoom <input data-zoom type="range" min="1" max="3" step="0.05" value="1"></label>
@@ -105,15 +162,9 @@
           <button type="button" data-replace-button>Replace photo</button>
           <input data-replace type="file" accept="image/*,.heic,.heif" hidden>
         </div>
-        <div class="cwsp-text">
-          <label>Names or title <input data-name maxlength="42" placeholder="e.g. Aarav turns one"></label>
-          <label>Date <input data-date maxlength="30" placeholder="e.g. 5 December 2026"></label>
-          <label>Back cover message <textarea data-message maxlength="100" rows="2" placeholder="Write a short message"></textarea></label>
         </div>
-        <button type="button" class="cwsp-primary" data-save>Save &amp; Preview</button>
       </div>
     </div>
-    <p class="cwsp-status" data-status role="status" aria-live="polite"></p>
   </div>
 </dialog>
 
@@ -129,6 +180,7 @@
   </div>
   <p class="cwsp-muted cwsp-flip-label" data-flip-label aria-live="polite"></p>
   <p class="cwsp-muted" data-quality hidden></p>
+  <div class="cwsp-row cwsp-preview-modes" aria-label="Preview background"><button type="button" data-preview-mode="light" aria-pressed="true">Light</button><button type="button" data-preview-mode="dark" aria-pressed="false">Dark</button></div>
   <div class="cwsp-row cwsp-downloads">
     <button type="button" data-pdf>Print PDF</button>
     <label>Choose a page <select data-jpg-page aria-label="Choose a page to download"></select></label>

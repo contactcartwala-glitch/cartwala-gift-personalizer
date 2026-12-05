@@ -108,16 +108,16 @@
     }
   }
 
-  async function loadSamples(url) {
+  async function loadSamples(url, columns = 4, rows = 4) {
     const sheet = await loadImage(url, !url.startsWith('data:'));
-    const sourceWidth = Math.floor(sheet.naturalWidth / 4);
-    const sourceHeight = Math.floor(sheet.naturalHeight / 4);
-    return Array.from({length:16}, (_, index) => {
+    const sourceWidth = Math.floor(sheet.naturalWidth / columns);
+    const sourceHeight = Math.floor(sheet.naturalHeight / rows);
+    return Array.from({length:columns * rows}, (_, index) => {
       const image = document.createElement('canvas');
       image.width = sourceWidth - 4;
       image.height = sourceHeight - 4;
-      image.getContext('2d').drawImage(sheet, (index % 4) * sourceWidth + 2,
-        Math.floor(index / 4) * sourceHeight + 2, image.width, image.height,
+      image.getContext('2d').drawImage(sheet, (index % columns) * sourceWidth + 2,
+        Math.floor(index / columns) * sourceHeight + 2, image.width, image.height,
         0, 0, image.width, image.height);
       const focus = [.34,.53,.35,.53,.37,.54,.35,.54,.38,.51,.41,.42,.39,.39,.47,.46];
       return {image, width:image.width, height:image.height, focusY:focus[index]};
@@ -132,7 +132,58 @@
     const demo = Boolean($('demo'));
     const preview = $('preview');
     const editor = $('album-editor');
-    const stageLabels = ['Book setup','Upload photos','Edit album','Preview'];
+    const stageLabels = ['Your Book','Upload Photos','Edit Your Book','Preview'];
+    let planned = 12;
+    let changePhoto = null;
+    let coverPhotos = [];
+    const priced = (amount) => '₹' + amount.toLocaleString('en-IN');
+    const spreadPages = new Map();
+    let studioPaint = null;
+    let draftTimer;
+    let draftWrite = Promise.resolve();
+    let draftRecord;
+    const database = new Promise((resolve,reject) => {
+      const request = indexedDB.open('cartwala-spiral-editor',1);
+      request.onupgradeneeded = () => request.result.createObjectStore('drafts');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.catch(() => {});
+    async function draftAction(mode, action) {
+      const db = await database;
+      return new Promise((resolve,reject) => {
+        const tx = db.transaction('drafts',mode);
+        const request = action(tx.objectStore('drafts'));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    }
+
+    function persistLater() {
+      if (!state.photos.length && !draftRecord) return;
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => {
+        if (!state.photos.length) {
+          draftRecord = null;
+          draftWrite = draftWrite.then(() => draftAction('readwrite',store => store.delete('current'))).catch(() => {});
+          return;
+        }
+        const {text, titleSize, titleRotation, background, decorations} = readState();
+        const draft = {design:state.design.id, size:$('size').value, pages:state.pages, orientation:view(), layout:perPage(), planned,
+          text:{...text}, titleSize,titleRotation,background,decorations,
+          photos:state.photos.map(({file,zoom,rotation,panX,panY}) => ({file,zoom,rotation,panX,panY}))};
+        draftRecord = draft;
+        draftWrite = draftWrite.then(() => draftAction('readwrite',store=>store.put(draft,'current'))).catch(() => {});
+      },280);
+    }
+
+    draftAction('readonly',store => store.get('current')).then(record => {
+      if (!draftRecord && record?.photos?.length) {
+        draftRecord=record;
+        if (!state.photos.length && stage === 1) $('resume').hidden = false;
+      }
+    }).catch(() => {});
     let stage = 1;
     if (root.dataset.coil) root.style.setProperty('--cwsp-coil', `url("${root.dataset.coil}")`);
     const state = {design:designs[0], photos:[], assignments:[], pages:Number($('pages').value), text:{}, page:0, slot:0, flip:0, filter:designs[0].occasion};
@@ -191,21 +242,27 @@
     }
 
     function readState() {
-      return {...state, orientation:view(), dimensions:dimensions()};
+      return {...state, orientation:view(), dimensions:dimensions(), titleSize:Number($('title-size').value),
+        titleRotation:Number($('title-rotation').value), background:$('background').checked, decorations:$('decorations').checked};
     }
 
     function sampleBook(book) {
       if (!samplePhotos.length) return book;
       const group = Number(book.design.id.split('-')[1]) - 1;
-      const photos = group === 3 && babyPhotos.length ? babyPhotos : samplePhotos.slice(group * 2, group * 2 + 2);
-      const first = book.design.layout % 3 === 1 ? 1 : 0;
+      const groupPhotos = coverPhotos[group];
+      const pool = group === 3 && babyPhotos.length ? babyPhotos : groupPhotos?.length ? groupPhotos : samplePhotos.slice(group * 2, group * 2 + 2);
+      const photos = pool.length > 8
+        ? [0,1,3,4,6,8].map(offset => pool[(book.design.layout + offset) % pool.length])
+        : pool;
+      const unique = groupPhotos?.[book.design.layout];
+      const first = unique ? photos.length : book.design.layout % 3 === 1 ? 1 : 0;
       const assignments = Array.from({length:book.pages+2}, (_, index) => {
         if (index === 0) return [first];
-        if (index === book.pages+1) return [photos.length - 1];
+        if (index === book.pages+1) return [(book.design.layout + 3) % photos.length];
         const slots = photos.length > 2 ? (index % 3 === 1 ? 6 : index % 3 === 2 ? 4 : 2) : 2;
-        return Array.from({length:slots}, (_, slot) => (index * slots + slot) % photos.length);
+        return Array.from({length:slots}, (_, slot) => (book.design.layout + index * 3 + slot) % photos.length);
       });
-      return {...book, photos, assignments, isSample:true};
+      return {...book, photos:unique ? [...photos,unique] : photos, assignments, isSample:true};
     }
 
     function updateStepButtons() {
@@ -221,9 +278,11 @@
 
     function changeStage(next) {
       stage = next;
+      $('resume').hidden = next !== 1 || Boolean(state.photos.length) || !draftRecord;
       root.querySelectorAll('[data-stage]').forEach((item) => { item.hidden = Number(item.dataset.stage) !== next; });
       $('stage-title').textContent = stageLabels[next - 1];
       updateStepButtons();
+      if (next === 3) ensureStudioSpreads();
       editor.scrollTop = 0;
     }
 
@@ -241,18 +300,137 @@
       }
     }
 
+    function photoTile(photo) {
+      const thumbnail = document.createElement('canvas');
+      thumbnail.width = 120;
+      thumbnail.height = 120;
+      thumbnail.setAttribute('role','img');
+      thumbnail.setAttribute('aria-label',photo.file.name);
+      const scale = Math.min(120 / photo.image.width, 120 / photo.image.height);
+      const w = photo.image.width * scale, h = photo.image.height * scale;
+      thumbnail.getContext('2d').drawImage(photo.image,(120-w)/2,(120-h)/2,w,h);
+      return thumbnail;
+    }
+
+    function tileButton(label, symbol, action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label',label);
+      button.textContent = symbol;
+      button.addEventListener('click', () => {if (!working) action();});
+      return button;
+    }
+
+    function updateOrder() {
+      state.assignments = arrangePhotos();
+      navigate(0);
+      renderUploadThumbnails();
+      renderArrange();
+      persistLater();
+    }
+
     function renderUploadThumbnails() {
-      $('uploads').replaceChildren(...state.photos.map((photo) => {
-        const thumbnail = document.createElement('canvas');
-        thumbnail.width = 100;
-        thumbnail.height = 100;
-        thumbnail.setAttribute('role','img');
-        thumbnail.setAttribute('aria-label',photo.file.name);
-        const side = Math.min(photo.image.width, photo.image.height);
-        thumbnail.getContext('2d').drawImage(photo.image,(photo.image.width-side)/2,(photo.image.height-side)/2,
-          side,side,0,0,100,100);
-        return thumbnail;
+      $('uploads').replaceChildren(...state.photos.map((photo, i) => {
+        const tile = document.createElement('div');
+        tile.className = 'cwsp-photo-tile';
+        const number = document.createElement('span');
+        number.textContent = i+1;
+        const selected = document.createElement('i');
+        selected.textContent = '✓';
+        selected.setAttribute('aria-hidden','true');
+        const remove = tileButton(`Remove photo ${i+1}`, '×', () => {
+          state.photos.splice(i,1);
+          updateOrder();
+        });
+        const replace = tileButton(`Replace photo ${i+1}`, '↻', () => {
+          changePhoto = i;
+          $('replace').click();
+        });
+        tile.append(photoTile(photo),selected,remove,replace,number);
+        return tile;
       }));
+    }
+
+    function renderArrange() {
+      if (root.querySelector('[data-tool-panel="arrange"]').hidden) return;
+      $('arrange-list').replaceChildren(...state.photos.map((photo,index) => {
+        const item = document.createElement('div');
+        const label = document.createElement('span');
+        label.textContent = String(index+1);
+        const move = (delta) => {
+          const next = index + delta;
+          if (next < 0 || next >= state.photos.length) return;
+          [state.photos[index],state.photos[next]] = [state.photos[next],state.photos[index]];
+          updateOrder();
+          $('arrange-list').children[next].querySelector(delta === -1 ? 'button' : 'button:last-child').focus();
+        };
+        const earlier = tileButton(`Move photo ${index+1} earlier`, '↑', () => move(-1));
+        const later = tileButton(`Move photo ${index+1} later`, '↓', () => move(1));
+        earlier.disabled = index === 0;
+        later.disabled = index === state.photos.length-1;
+        item.append(photoTile(photo),label,earlier,later);
+        return item;
+      }));
+    }
+
+    function openTool(name) {
+      root.querySelectorAll('[data-tool-panel]').forEach((panel) => {panel.hidden = panel.dataset.toolPanel !== name;});
+      root.querySelectorAll('[data-tool]').forEach((button) => button.setAttribute('aria-pressed',String(button.dataset.tool===name)));
+      $('crop-tools').hidden = name !== 'crop';
+      if (name === 'arrange') renderArrange();
+    }
+
+    function paintStudio() {
+      if (stage !== 3 || !editor.open) return;
+      cancelAnimationFrame(studioPaint);
+      studioPaint = requestAnimationFrame(() => {
+        const book = readState();
+        const bounds = editor.getBoundingClientRect();
+        const length = editor.clientWidth < 700 ? 420 : 720;
+        for (const [index,canvas] of spreadPages) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.bottom > bounds.top - 120 && rect.top < bounds.bottom + 150) small(canvas,book,index,length);
+        }
+      });
+    }
+
+    function ensureStudioSpreads() {
+      const length = state.pages + 2;
+      if (spreadPages.size !== length) {
+        spreadPages.clear();
+        const container = $('edit-spreads');
+        container.replaceChildren();
+        const spreads = [[state.pages+1,0],[null,1]];
+        for (let i=2; i<=state.pages; i+=2) spreads.push([i,i < state.pages ? i+1 : null]);
+        for (const [left,right] of spreads) {
+          const row = document.createElement('div');
+          row.className = 'cwsp-studio-spread';
+          for (const index of [left,right]) {
+            const side = document.createElement('div');
+            side.className = 'cwsp-studio-side';
+            if (index === null) {
+              const blank = document.createElement('div');
+              blank.className = 'cwsp-studio-blank';
+              side.append(blank);
+            } else {
+              const canvas = document.createElement('canvas');
+              const art = tileButton(`Edit ${pageName(index,state.pages).toLowerCase()}`,'',() => {
+                navigate(index);
+                openTool('crop');
+              });
+              const caption = document.createElement('span');
+              caption.textContent = pageName(index,state.pages);
+              art.append(canvas);
+              side.append(art,caption);
+              spreadPages.set(index,canvas);
+            }
+            row.append(side);
+          }
+          container.append(row);
+        }
+      }
+      $('edit-spreads').dataset.orientation = view();
+      paintStudio();
     }
 
     function renderCards() {
@@ -307,17 +485,34 @@
       const variant = currentVariant();
       const amount = variant ? variant.price / 100 : prices[state.pages][Object.keys(sizes).indexOf($('size').value)];
       $('design-title').textContent = state.design.title;
-      $('price').textContent = '₹' + amount.toLocaleString('en-IN');
+      $('price').textContent = priced(amount);
+      $('plan-price').textContent = priced(amount);
+      $('upload-price').textContent = priced(amount);
+      $('upload-summary').textContent = `${state.pages} inner pages + 2 covers`;
+      $('upload-button').textContent = state.photos.length ? '＋ Add More Photos' : '＋ Select photos';
+      $('edit-trim').textContent = `${book.dimensions.join(' × ')} inches`;
+      for (const key of ['size','pages','orientation']) {
+        $('plan-'+key).value = $(key).value;
+        $('edit-'+key).value = $(key).value;
+      }
+      $('edit-layout').value = String(perPage());
+      planned = Math.max(2,Math.min(capacity(),planned));
+      $('plan-range').max = photoLimit(40);
+      $('plan-number').max = photoLimit(40);
+      $('plan-range').value = planned;
+      $('plan-number').value = planned;
+      root.querySelectorAll('[data-layout-count]').forEach(button => button.setAttribute('aria-pressed',String(Number(button.dataset.layoutCount)===perPage())));
       $('spec').textContent = `${state.pages} inner pages · ${state.pages / 2} double-sided sheets · 2 separate covers`;
       const [width, height] = book.dimensions;
       $('trim').textContent = `Finished page size · ${width} × ${height} inches`;
-      $('plan').textContent = `${width} × ${height} inches · ${state.pages} inner pages · Up to ${capacity()} photos including both covers`;
+      $('plan').textContent = `${state.pages} inner pages + covers · ${planned} planned photos`;
       small($('product-cover'), sampleBook({...book, photos:[], assignments:[], text:{}}), 0, 660);
       $('photo-count').textContent = `${state.photos.length} of ${capacity()} photos added`;
       $('page-canvas').setAttribute('aria-label', pageName(state.page,state.pages) + ' preview');
       small($('page-canvas'), state.photos.length ? book : sampleBook(book), state.page);
       $('editor-book').dataset.bindingSide = (state.page > 0 && state.page % 2 === 0) || state.page === state.pages+1 ? 'right' : 'left';
       updateStepButtons();
+      if (stage === 3) ensureStudioSpreads();
       $('page').replaceChildren(...Array.from({length:state.pages + 2}, (_, index) => new Option(pageName(index,state.pages), index)));
       $('page').value = state.page;
       $('prev').disabled = state.page === 0;
@@ -368,6 +563,7 @@
         state.assignments = arrangePhotos();
         navigate(0);
         renderUploadThumbnails();
+        persistLater();
       }
       const report = rejected.length ? ` ${rejected.slice(0,2).join(' · ')}${rejected.length > 2 ? ` · ${rejected.length - 2} more skipped.` : ''}` : '';
       status(`${prepared.length} photos placed in your book.${report}`);
@@ -560,10 +756,97 @@
     }
 
     $('product-back').addEventListener('click', () => showProduct(false));
+    editor.addEventListener('scroll', paintStudio, {passive:true});
+    root.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click',() => openTool(button.dataset.tool)));
+    for (const key of ['size','pages','orientation']) {
+      for (const source of ['plan-', 'edit-']) {
+        $(source+key).addEventListener('change', event => {
+          $(key).value = event.target.value;
+          $(key).dispatchEvent(new Event('change'));
+          render();
+          persistLater();
+        });
+      }
+    }
+    function setPlanCount(number) {
+      planned = Math.max(2,Math.min(photoLimit(40),Math.round(Number(number) || 2)));
+      if (planned > capacity()) {
+        const next = [10,20,30,40].find(pages => photoLimit(pages) >= planned);
+        $('pages').value = next;
+        $('pages').dispatchEvent(new Event('change'));
+      } else render();
+      persistLater();
+    }
+    $('plan-number').addEventListener('change',event=>setPlanCount(event.target.value));
+    $('plan-range').addEventListener('input',event=>setPlanCount(event.target.value));
+    $('plan-minus').addEventListener('click',()=>setPlanCount(planned-1));
+    $('plan-plus').addEventListener('click',()=>setPlanCount(planned+1));
+    function setLayout(value) {
+      $('photos-per-page').value = value;
+      $('photos-per-page').dispatchEvent(new Event('change'));
+      render();
+      persistLater();
+    }
+    $('edit-layout').addEventListener('change',event=>setLayout(event.target.value));
+    root.querySelectorAll('[data-layout-count]').forEach(button=>button.addEventListener('click',()=>setLayout(button.dataset.layoutCount)));
+    function updateDesignPicker() {
+      $('edit-design').replaceChildren(...designs.filter(design=>design.occasion===$('edit-theme').value)
+        .map(design=>new Option(design.title,design.id)));
+      if (state.design.occasion === $('edit-theme').value) $('edit-design').value = state.design.id;
+    }
+    $('edit-theme').replaceChildren(...Array.from(new Set(designs.map(design=>design.occasion)), name=>new Option(name,name)));
+    $('edit-theme').addEventListener('change',updateDesignPicker);
+    $('edit-design').addEventListener('change',() => {
+      state.design = designs.find(design=>design.id === $('edit-design').value) || state.design;
+      state.filter = state.design.occasion;
+      render();
+      persistLater();
+    });
     $('start-design').addEventListener('click', () => {
+      $('edit-theme').value = state.design.occasion;
+      updateDesignPicker();
+      openTool('options');
       status('');
       changeStage(1);
       editor.showModal();
+    });
+    $('resume-yes').addEventListener('click',() => run(async () => {
+      if (!draftRecord?.photos?.length) return;
+      const draft = draftRecord;
+      status('Restoring your photos…');
+      const photos = [];
+      for (const item of draft.photos) {
+        const photo = await decode(item.file);
+        Object.assign(photo,{zoom:item.zoom,rotation:item.rotation,panX:item.panX,panY:item.panY});
+        photos.push(photo);
+      }
+      state.design = designs.find(design=>design.id===draft.design) || state.design;
+      state.filter = state.design.occasion;
+      $('size').value=draft.size;
+      $('orientation').value=draft.orientation;
+      $('pages').value=draft.pages;
+      state.pages=draft.pages;
+      $('photos-per-page').value=draft.layout;
+      $('photos-per-page').dataset.previous=draft.layout;
+      planned=draft.planned;
+      state.text=draft.text || {};
+      contents.forEach(field=>{$(field).value=state.text[field]||'';});
+      $('background').checked=draft.background;
+      $('decorations').checked=draft.decorations;
+      $('title-size').value=draft.titleSize;
+      $('title-rotation').value=draft.titleRotation;
+      $('edit-theme').value=state.design.occasion;
+      updateDesignPicker();
+      state.photos=photos;
+      updateOrder();
+      changeStage(photos.length>=2 ? 3 : 2);
+      status('');
+    }));
+    $('resume-no').addEventListener('click',() => {
+      draftRecord=null;
+      $('resume').hidden=true;
+      clearTimeout(draftTimer);
+      draftWrite=draftWrite.then(()=>draftAction('readwrite',store=>store.delete('current'))).catch(()=>{});
     });
     $('editor-close').addEventListener('click', () => editor.close());
     editor.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
@@ -603,7 +886,10 @@
       run(() => addPhotos([...event.dataTransfer.files]));
     });
     $('upload-button').addEventListener('click', () => $('upload').click());
-    $('replace-button').addEventListener('click', () => $('replace').click());
+    $('replace-button').addEventListener('click', () => {
+      changePhoto = null;
+      $('replace').click();
+    });
     $('upload').addEventListener('change', (event) => {
       const files = [...event.target.files];
       event.target.value = '';
@@ -612,7 +898,8 @@
     $('sample').addEventListener('click', () => openPreview(true));
     $('replace').addEventListener('change', (event) => {
       const file = event.target.files[0];
-      const index = state.assignments[state.page]?.[state.slot];
+      const index = changePhoto ?? state.assignments[state.page]?.[state.slot];
+      changePhoto = null;
       event.target.value = '';
       if (!file || index == null) return;
       run(async () => {
@@ -622,6 +909,7 @@
         render();
         renderUploadThumbnails();
         status('Photo replaced.');
+        persistLater();
       });
     });
     $('auto').addEventListener('click', () => {
@@ -651,19 +939,34 @@
         if (!photo) return;
         photo[key] = Number($(control).value);
         small($('page-canvas'), readState(), state.page);
+        paintStudio();
+        persistLater();
       });
     }
     $('rotate').addEventListener('click', () => {
       const photo = getPhoto();
-      if (photo) { photo.rotation = (photo.rotation + 90) % 360; render(); }
+      if (photo) { photo.rotation = (photo.rotation + 90) % 360; render(); persistLater(); }
     });
     $('reset').addEventListener('click', () => {
       const photo = getPhoto();
-      if (photo) { Object.assign(photo,{zoom:1,rotation:0,panX:0,panY:0}); render(); }
+      if (photo) { Object.assign(photo,{zoom:1,rotation:0,panX:0,panY:0}); render(); persistLater(); }
     });
     contents.forEach((field) => $(field).addEventListener('input', () => {
       state.text[field] = $(field).value.trim();
       small($('page-canvas'), readState(), state.page);
+      paintStudio();
+      persistLater();
+    }));
+    for (const input of ['title-size','title-rotation','background','decorations']) {
+      $(input).addEventListener('input',() => {paintStudio(); persistLater();});
+    }
+    $('editor-cart').addEventListener('click',() => {
+      openPreview();
+      if (preview.open) $('cart').focus();
+    });
+    root.querySelectorAll('[data-preview-mode]').forEach(button => button.addEventListener('click',() => {
+      preview.dataset.mode = button.dataset.previewMode;
+      root.querySelectorAll('[data-preview-mode]').forEach(item => item.setAttribute('aria-pressed',String(item===button)));
     }));
     $('save').addEventListener('click', () => openPreview());
     $('close').addEventListener('click', () => preview.close());
@@ -697,6 +1000,13 @@
       render();
     }
     renderSamples();
+    if (root.dataset.coverSheets) {
+      const urls = root.dataset.coverSheets.split('|').filter(Boolean);
+      Promise.all(urls.map(url => loadSamples(url,5,4).catch(() => []))).then(sheets => {
+        coverPhotos = sheets.flatMap(photos=>[photos.slice(0,10),photos.slice(10,20)]);
+        renderSamples();
+      });
+    }
     if (root.dataset.babySamples) {
       loadSamples(root.dataset.babySamples).then((photos) => {
         babyPhotos = photos;

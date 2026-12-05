@@ -59,14 +59,14 @@
     const {image, zoom = 1, rotation = 0, panX = 0, panY = 0, focusY = .5} = photo || {};
     ctx.save();
     ctx.beginPath();
-    if (treatment === 4) {
+    if (treatment === 4 && !image) {
       ctx.moveTo(x, y + h);
       ctx.lineTo(x, y + h * .22);
       ctx.quadraticCurveTo(x + w / 2, y - h * .22, x + w, y + h * .22);
       ctx.lineTo(x + w, y + h);
       ctx.closePath();
     } else {
-      ctx.roundRect(x, y, w, h, Math.min(w,h) * (treatment === 9 ? .12 : .015));
+      ctx.roundRect(x, y, w, h, image ? 0 : Math.min(w,h) * (treatment === 9 ? .12 : .015));
     }
     ctx.clip();
     if (image) {
@@ -74,7 +74,7 @@
       const ih = image.naturalHeight || image.height;
       const turned = rotation % 180 !== 0;
       const rw = turned ? ih : iw, rh = turned ? iw : ih;
-      const scale = Math.max(w / rw, h / rh) * zoom;
+      const scale = Math.min(w / rw, h / rh) * zoom;
       const roomX = Math.max(0, rw * scale - w);
       const roomY = Math.max(0, rh * scale - h);
       const focus = (.5 - focusY) * rh * scale;
@@ -108,7 +108,7 @@
     const layout = design.layout;
     const slots = assignments?.[index] || [];
     const collage = !front && !back && slots.length > 1;
-    ctx.fillStyle = collage ? '#fbfaf8' : design.paper;
+    ctx.fillStyle = collage || book.background === false ? '#fbfaf8' : design.paper;
     ctx.fillRect(0, 0, width, height);
     ctx.translate(start, 0);
     const box = (values) => values.map((value, i) => value * (i % 2 ? ch : cw));
@@ -116,15 +116,15 @@
     ctx.strokeStyle = design.ink;
     ctx.lineWidth = unit * .004;
     ctx.globalAlpha = .5;
-    if ([0, 2, 6, 9].includes(layout)) ctx.strokeRect(cw*.04, ch*.034, cw*.92, ch*.932);
-    if (layout === 6) ctx.strokeRect(cw*.055, ch*.047, cw*.89, ch*.906);
-    if ([1, 3, 8].includes(layout)) {
+    if (book.decorations !== false && [0, 2, 6, 9].includes(layout)) ctx.strokeRect(cw*.04, ch*.034, cw*.92, ch*.932);
+    if (book.decorations !== false && layout === 6) ctx.strokeRect(cw*.055, ch*.047, cw*.89, ch*.906);
+    if (book.background !== false && [1, 3, 8].includes(layout)) {
       ctx.fillStyle = design.ink;
       ctx.globalAlpha = .12;
       ctx.fillRect(0, ch*(layout === 8 ? .05 : .72), cw, ch*.15);
     }
     ctx.globalAlpha = .25;
-    for (let i = 0; i < (front || back ? 5 : 0); i++) {
+    for (let i = 0; i < (book.decorations !== false && (front || back) ? 5 : 0); i++) {
       motif(ctx, design.motif, cw * ((i * 37 + 6) % 90 + 6) / 100,
         ch * (i % 2 ? .092 : .91), unit * (.018 + (i % 3) * .006), design.ink, i + layout);
     }
@@ -145,14 +145,18 @@
           inset+row*(tileHeight+gap),tileWidth,tileHeight], 0, design, index+i);
       });
     } else {
-      if (layout === 5 || layout === 6) {
+      if (book.decorations !== false && (layout === 5 || layout === 6)) {
         ctx.fillStyle = '#fff9f0';
         ctx.fillRect(x-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
       }
       drawPhoto(ctx, photos?.[slots[0]], [x,y,w,h], layout, design, index);
     }
     if (front) {
-      fitText(ctx, text?.name || design.title, cw/2, ch*.78, cw*.82, unit*.081, design.font, design.ink);
+      ctx.save();
+      ctx.translate(cw/2,ch*.78);
+      ctx.rotate((book.titleRotation || 0) * Math.PI / 180);
+      fitText(ctx, text?.name || design.title, 0, 0, cw*.82, unit*.081 * (book.titleSize || 100)/100, design.font, design.ink);
+      ctx.restore();
       fitText(ctx, text?.date || design.occasion, cw/2, ch*.865, cw*.80, unit*.037, 'sans-serif', design.ink);
     } else if (back) {
       const message = text?.message || 'Made to remember';

@@ -22,7 +22,8 @@ hero = image_url('cartwala-spiral-hero.webp')
 baby_path = assets/'cartwala-spiral-baby.webp'
 baby = image_url(baby_path.name) if baby_path.exists() else ''
 markup = re.sub(r"\{\{[^}]+cartwala-spiral-hero.webp[^}]+\}\}", hero, markup)
-local_form = f'<section class="cwsp" data-cw-spiral data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
+cover_sheets = '|'.join(image_url(f'cartwala-spiral-covers-{n}.webp') for n in range(1,5))
+local_form = f'<section class="cwsp" data-cw-spiral data-cover-sheets="{cover_sheets}" data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
 doc = '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}' + styles + '</style>' + local_form + scripts
 (qa/'demo.html').write_text(doc)
 photos = []
@@ -59,16 +60,44 @@ with sync_playwright() as p:
             page.goto('file://' + str(qa/'demo.html'))
         loc=lambda name:page.locator(f'[data-{name}]')
         expect(loc('designs').locator('button')).to_have_count(10)
+        page.wait_for_function('''() => {
+          const c=document.querySelectorAll('[data-designs] canvas')[1];
+          return c && new Set(c.getContext("2d").getImageData(c.width*.38,c.height*.32,20,20).data).size>45;
+        }''')
         assert loc('filters').locator('button').count()==8
         ids=set()
+        cover_centers=set()
         for group in ['Birthday','Love','Wedding','Baby & Barasala','Anniversary','Family','Friendship','Travel']:
             loc('filters').get_by_role('button',name=group,exact=True).click()
             cards=loc('designs').get_by_role('button')
             assert cards.count()==10
             ids.update(cards.all_text_contents())
             art = cards.locator('canvas')
+            # Distinct sample art, independent of the cover title.
+            cover_centers.update(art.evaluate_all('''canvases => canvases.map(c => {
+              const a=c.getContext("2d").getImageData(c.width*.36,c.height*.31,20,20).data;
+              return Array.from(a).join(",");
+            })'''))
             page.wait_for_function('''[...document.querySelectorAll('[data-designs] canvas')].every(c => new Set(c.getContext("2d").getImageData(c.width*.4,c.height*.3,12,12).data).size > 25)''')
-        assert len(ids)==80
+        assert len(ids)==80 and len(cover_centers)==80
+        assert page.evaluate('''() => {
+          const source=document.createElement('canvas');
+          source.width=160; source.height=320;
+          const c=source.getContext('2d');
+          c.fillStyle='#008880'; c.fillRect(0,0,160,320);
+          c.fillStyle='#ff0000'; c.fillRect(0,0,160,20);
+          c.fillStyle='#0000ff'; c.fillRect(0,300,160,20);
+          const cover=document.createElement('canvas');
+          CartwalaSpiralRender.draw(cover,600,400,{design:CartwalaSpiralDesigns[0],pages:10,
+            photos:[{image:source}],assignments:[[0]],dimensions:[6,4]},0);
+          const pixels=cover.getContext('2d').getImageData(50,50,500,210).data;
+          let red=0,blue=0;
+          for(let i=0;i<pixels.length;i+=4) {
+            if (pixels[i]>245&&pixels[i+1]<10&&pixels[i+2]<10) red++;
+            if (pixels[i]<10&&pixels[i+1]<10&&pixels[i+2]>245) blue++;
+          }
+          return red>300 && blue>300;
+        }''')
         loc('designs').get_by_role('button',name='Weekend Away').click()
         for o,n,s in itertools.product(['Portrait','Landscape'],[10,20,30,40],['4×6','6×9','8×12']):
             loc('orientation').select_option(o)
@@ -84,10 +113,10 @@ with sync_playwright() as p:
         loc('orientation').select_option('Landscape' if viewport['width']==1440 else 'Portrait')
         cover_before = loc('page-canvas').evaluate('(c) => c.toDataURL()')
         loc('start-design').click()
-        expect(loc('stage-title')).to_have_text('Book setup')
-        loc('photos-per-page').select_option('6')
+        expect(loc('stage-title')).to_have_text('Your Book')
+        loc('album-editor').get_by_role('button',name='6 per page',exact=True).click()
         loc('next-upload').click()
-        expect(loc('stage-title')).to_have_text('Upload photos')
+        expect(loc('stage-title')).to_have_text('Upload Photos')
         expect(loc('create-album')).to_be_disabled()
         with page.expect_file_chooser() as chooser:
             loc('upload-button').click()
@@ -97,16 +126,21 @@ with sync_playwright() as p:
         expect(loc('status')).to_contain_text('damaged.jpg')
         assert loc('uploads').locator('canvas').count()==8
         loc('create-album').click()
-        expect(loc('stage-title')).to_have_text('Edit album')
+        expect(loc('stage-title')).to_have_text('Edit Your Book')
+        assert loc('edit-spreads').locator('canvas').count() in (12,42)
+        loc('edit-spreads').get_by_role('button',name='Edit front cover',exact=True).click()
         assert cover_before != loc('page-canvas').evaluate('(c) => c.toDataURL()')
         loc('page').select_option('1')
         assert loc('slot').locator('option').count()==6
         loc('page').select_option('0')
+        loc('album-editor').get_by_role('button',name='Arrange',exact=True).click()
         loc('auto').click()
+        loc('album-editor').get_by_role('button',name='Options',exact=True).click()
         expect(loc('status')).to_contain_text('upload order')
         loc('name').fill('Our Trip')
         loc('date').fill('5 December 2026')
         loc('message').fill('The best memories from our trip.')
+        loc('edit-spreads').get_by_role('button',name='Edit front cover',exact=True).click()
         before=loc('page-canvas').evaluate('(c) => c.toDataURL()')
         loc('rotate').click()
         loc('zoom').evaluate("(e)=>{e.value=2; e.dispatchEvent(new Event('input',{bubbles:true}))}")
@@ -164,11 +198,19 @@ with sync_playwright() as p:
         expect(loc('original')).to_be_hidden()
         loc('flip-next').click()
         expect(loc('flip-label')).to_have_text('Page 1')
-        assert loc('flip-right').evaluate('(c) => new Set(c.getContext("2d").getImageData(c.width*.4,c.height*.25,16,16).data).size > 25')
+        assert loc('flip-right').evaluate('(c) => new Set(c.getContext("2d").getImageData(c.width*.2,c.height*.18,c.width*.6,c.height*.62).data).size > 25')
         for _ in range((40 if viewport['width']==1440 else 10)//2+1):
             loc('flip-next').click()
         expect(loc('flip-label')).to_have_text('Back cover')
         loc('edit').click()
+        assert loc('photo-count').text_content().startswith('8 of')
+        page.reload()
+        loc('designs').get_by_role('button').first.click()
+        loc('start-design').click()
+        expect(loc('resume-yes')).to_be_visible()
+        loc('resume-yes').click()
+        expect(loc('stage-title')).to_have_text('Edit Your Book',timeout=20000)
+        expect(loc('name')).to_have_value('Our Trip')
         assert loc('photo-count').text_content().startswith('8 of')
         assert not errors, errors
         page.close()
