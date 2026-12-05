@@ -1,0 +1,30 @@
+{{ 'cartwala-spiral.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'cartwala-spiral-designs.js' | asset_url }}" defer></script>
+<script src="{{ 'cartwala-spiral-render.js' | asset_url }}" defer></script>
+<script src="{{ 'cartwala-spiral-print.js' | asset_url }}" defer></script>
+<script src="{{ 'cartwala-spiral.js' | asset_url }}" defer></script>
+
+{%- liquid
+  assign spiral_product = product
+  if collection.handle == 'spiral-photo-books'
+    assign spiral_product = collection.products | where: 'handle', 'cartwala-spiral-photo-book' | first
+  endif
+-%}
+<section class="cwsp" data-cw-spiral data-cart-root="{{ routes.root_url }}" data-backend="{{ section.settings.backend | escape }}" data-product-url="{{ spiral_product.url }}">
+  {%- if spiral_product.handle == 'cartwala-spiral-photo-book' -%}
+    <script type="application/json" data-variants>[
+      {%- for variant in spiral_product.variants -%}
+        {"id":{{ variant.id | append: '' | json }},"size":{{ variant.option1 | json }},"pages":{{ variant.option2 | json }},"orientation":{{ variant.option3 | json }},"price":{{ variant.price | json }},"available":{{ variant.available | json }}}{% unless forloop.last %},{% endunless %}
+      {%- endfor -%}
+    ]</script>
+  {%- endif -%}
+  {% render 'cartwala-spiral-editor', spiral_product: spiral_product %}
+</section>
+{% schema %}
+{
+  "name": "Cartwala spiral books",
+  "settings": [
+    {"type":"text","id":"backend","label":"Private upload service URL"}
+  ]
+}
+{% endschema %}
