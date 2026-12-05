@@ -2,7 +2,7 @@ const bucket = "cartwala-spiral-private";
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const origins = new Set(["https://cartwala.in", "https://www.cartwala.in", "https://0k9icg-ns.myshopify.com"]);
-const types: Record<string,string> = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+const types: Record<string,string> = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/heic":"heic"};
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/;
 const storage = "/storage/v1/object/";
 const table = "/rest/v1/cartwala_spiral_sessions";
@@ -135,12 +135,19 @@ function expected(spec:Book) {
 }
 
 async function signatureMatches(blob:Blob, type:string) {
-  const b = new Uint8Array(await blob.slice(0,12).arrayBuffer());
+  const b = new Uint8Array(await blob.slice(0,64).arrayBuffer());
   const text = new TextDecoder();
   switch (type) {
     case "image/jpeg": return b[0] === 255 && b[1] === 216 && b[2] === 255;
     case "image/png": return [137,80,78,71,13,10,26,10].every((byte,i)=>b[i] === byte);
     case "image/webp": return text.decode(b.slice(0,4)) === "RIFF" && text.decode(b.slice(8,12)) === "WEBP";
+    case "image/heic": {
+      if (text.decode(b.slice(4,8)) !== "ftyp") return false;
+      for (let i = 8; i + 4 <= b.length; i += 4) {
+        if (["heic","heix","hevc","hevx"].includes(text.decode(b.slice(i,i+4)))) return true;
+      }
+      return false;
+    }
     case "application/pdf": return text.decode(b.slice(0,5)) === "%PDF-";
     default: return false;
   }

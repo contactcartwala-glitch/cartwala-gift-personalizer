@@ -44,10 +44,12 @@
           <p class="cwsp-demo" data-demo>Preview mode. Add to Cart simulates a cart item.</p>
         {% endunless %}
         <div class="cwsp-photo-actions">
-          <label class="cwsp-upload">Upload photos <input data-upload type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-          <button type="button" class="cwsp-secondary" data-sample{% if spiral_product.handle == 'cartwala-spiral-photo-book' %} hidden{% endif %}>Try sample photos</button>
+          <button class="cwsp-upload" type="button" data-upload-button>Upload your photos</button>
+          <input data-upload type="file" accept="image/*,.heic,.heif" multiple hidden>
+          <button type="button" class="cwsp-secondary" data-sample>View sample album</button>
           <button type="button" class="cwsp-secondary" data-auto>Auto-arrange</button>
         </div>
+        <p class="cwsp-muted" data-sample-label hidden>Showing sample photos. Upload your photos to replace them.</p>
         <p class="cwsp-muted" data-photo-count></p>
         <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
         <div class="cwsp-crops" data-crops hidden>
@@ -56,7 +58,8 @@
           <label>Horizontal crop <input data-pan-x type="range" min="-100" max="100" value="0"></label>
           <label>Vertical crop <input data-pan-y type="range" min="-100" max="100" value="0"></label>
           <div class="cwsp-row"><button type="button" data-rotate>Rotate 90°</button><button type="button" data-reset>Reset crop</button></div>
-          <label class="cwsp-upload cwsp-replace">Replace photo <input data-replace type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <button type="button" class="cwsp-upload cwsp-replace" data-replace-button>Replace photo</button>
+          <input data-replace type="file" accept="image/*,.heic,.heif" hidden>
         </div>
         <div class="cwsp-text">
           <label>Names or title <input data-name maxlength="42" placeholder="e.g. Aarav turns one"></label>

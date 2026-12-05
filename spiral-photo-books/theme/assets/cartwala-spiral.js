@@ -6,7 +6,7 @@
   const sizes = {'4×6':[4,6], '6×9':[6,9], '8×12':[8,12]};
   const maxFile = 20 * 1024 * 1024;
   const maxOriginals = 180 * 1024 * 1024;
-  const extension = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+  const extension = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic'};
   const pad = (n) => String(n).padStart(3, '0');
   const pageName = (index, pages) => index === 0 ? 'Front cover' : index === pages + 1 ? 'Back cover' : `Page ${index}`;
   const filePage = (index, pages) => `${pad(index)}-${index === 0 ? 'front-cover' : index === pages + 1 ? 'back-cover' : 'page'}.jpg`;
@@ -23,57 +23,104 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  async function decode(file) {
-    if (!(file.type in extension) || file.size > maxFile || !file.size) {
-      throw new Error('Choose JPG, PNG or WebP photos up to 20 MB each.');
+  function loadImage(url, crossOrigin = false) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      if (crossOrigin) image.crossOrigin = 'anonymous';
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('The selected image could not be opened.'));
+      image.src = url;
+    });
+  }
+
+  async function photoType(file) {
+    const bytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    const tag = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length));
+    if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+    if ([137,80,78,71,13,10,26,10].every((byte, i) => byte === bytes[i])) return 'image/png';
+    if (tag(0,4) === 'RIFF' && tag(8,4) === 'WEBP') return 'image/webp';
+    if (tag(4,4) === 'ftyp') {
+      for (let i = 8; i + 4 <= bytes.length; i += 4) {
+        if (['heic','heix','hevc','hevx'].includes(tag(i,4))) return 'image/heic';
+      }
     }
-    const bitmap = await createImageBitmap(file);
+    throw new Error('Choose a JPG, PNG, WebP or iPhone HEIC photo.');
+  }
+
+  let heicDecoder;
+  function heicToJpg(file) {
+    heicDecoder ??= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js';
+      script.crossOrigin = 'anonymous';
+      script.integrity = 'sha384-f0j56i/85T2+bZ9Y5sSaw7lvxHImEr3LuncAm2tNkfvJdhfcNBPj7ES//QWvXCYC';
+      const fail = () => {
+        script.remove();
+        reject(new Error('The HEIC converter could not load. Retry or export the photo as JPG.'));
+      };
+      const timeout = setTimeout(fail, 12000);
+      script.onload = () => {
+        clearTimeout(timeout);
+        if (typeof window.HeicTo === 'function') resolve(window.HeicTo);
+        else fail();
+      };
+      script.onerror = () => { clearTimeout(timeout); fail(); };
+      document.head.append(script);
+    }).catch((error) => { heicDecoder = null; throw error; });
+    return heicDecoder.then((convert) => convert({blob:file, type:'image/jpeg', quality:.94}));
+  }
+
+  async function openPhoto(file) {
+    if (typeof createImageBitmap === 'function') {
+      try { return await createImageBitmap(file); }
+      catch { /* Some mobile browsers only decode this format through an image element. */ }
+    }
+    const url = URL.createObjectURL(file);
+    try { return await loadImage(url); }
+    finally { URL.revokeObjectURL(url); }
+  }
+
+  async function decode(file) {
+    if (!file.size || file.size > maxFile) throw new Error('Photo must be under 20 MB and cannot be empty.');
+    const type = await photoType(file);
+    const original = type === file.type ? file : new File([file], file.name, {type, lastModified:file.lastModified});
+    let printSource = original;
+    let source;
     try {
-      if (bitmap.width * bitmap.height > 65e6) throw new Error('This photo is larger than 65 megapixels.');
-      const scale = Math.min(1, 700 / Math.max(bitmap.width, bitmap.height));
+      source = await openPhoto(printSource);
+    } catch (error) {
+      if (type !== 'image/heic') throw error;
+      printSource = await heicToJpg(original);
+      source = await openPhoto(printSource);
+    }
+    try {
+      const width = source.naturalWidth || source.width;
+      const height = source.naturalHeight || source.height;
+      if (width * height > 65e6) throw new Error('Photo is larger than 65 megapixels.');
+      const scale = Math.min(1, 700 / Math.max(width, height));
       const image = document.createElement('canvas');
-      image.width = Math.max(1, Math.round(bitmap.width * scale));
-      image.height = Math.max(1, Math.round(bitmap.height * scale));
-      image.getContext('2d').drawImage(bitmap, 0, 0, image.width, image.height);
-      return {file, image, width:bitmap.width, height:bitmap.height, zoom:1, rotation:0, panX:0, panY:0};
+      image.width = Math.max(1, Math.round(width * scale));
+      image.height = Math.max(1, Math.round(height * scale));
+      image.getContext('2d').drawImage(source, 0, 0, image.width, image.height);
+      return {file:original, printSource, image, width, height, zoom:1, rotation:0, panX:0, panY:0};
     } finally {
-      bitmap.close();
+      source.close?.();
     }
   }
 
-  async function samples() {
-    const sheet = document.createElement('canvas');
-    sheet.width = 1350;
-    sheet.height = 1000;
-    const ctx = sheet.getContext('2d');
-    const skies = ['#345d74','#4a6478','#97483c','#223d49','#795d83','#536d74','#435b50'];
-    const terrain = ['#537660','#b17a4e','#70524a','#326e6b','#776274','#857353','#778463'];
-    const photos = [];
-    for (let i = 0; i < 12; i++) {
-      const sky = ctx.createLinearGradient(0, 0, 0, 850);
-      sky.addColorStop(0, skies[i % skies.length]);
-      sky.addColorStop(1, '#f3d7a8');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, 1350, 1000);
-      ctx.fillStyle = '#fff2c0';
-      ctx.beginPath();
-      ctx.arc(800 - (i * 175) % 550, 180 + (i * 27) % 130, 48 + i % 4 * 11, 0, Math.PI * 2);
-      ctx.fill();
-      for (let hill = 0; hill < 4; hill++) {
-        ctx.fillStyle = terrain[(i + hill) % terrain.length];
-        ctx.beginPath();
-        ctx.moveTo(0, 1000);
-        for (let x = 0; x <= 1350; x += 15) {
-          ctx.lineTo(x, 420 + hill * 132 + Math.sin(x/(180 + hill * 37) + i) * (130 - hill * 11)
-            + Math.cos(x / (100 + i * 6) + hill) * 65);
-        }
-        ctx.lineTo(1350, 1000);
-        ctx.closePath();
-        ctx.fill();
-      }
-      photos.push(new File([await jpeg300(sheet)], `sample-${i + 1}.jpg`, {type:'image/jpeg'}));
-    }
-    return photos;
+  async function loadSamples(url) {
+    const sheet = await loadImage(url, !url.startsWith('data:'));
+    const sourceWidth = Math.floor(sheet.naturalWidth / 4);
+    const sourceHeight = Math.floor(sheet.naturalHeight / 4);
+    return Array.from({length:16}, (_, index) => {
+      const image = document.createElement('canvas');
+      image.width = sourceWidth - 4;
+      image.height = sourceHeight - 4;
+      image.getContext('2d').drawImage(sheet, (index % 4) * sourceWidth + 2,
+        Math.floor(index / 4) * sourceHeight + 2, image.width, image.height,
+        0, 0, image.width, image.height);
+      return {image, width:image.width, height:image.height};
+    });
   }
 
   function mount(root) {
@@ -83,8 +130,9 @@
     const variants = JSON.parse($('variants')?.textContent || '[]');
     const demo = Boolean($('demo'));
     const preview = $('preview');
-    const state = {design:designs[0], photos:[], assignments:[], pages:10, text:{}, page:0, slot:0, flip:0, filter:designs[0].occasion};
+    const state = {design:designs[0], photos:[], assignments:[], pages:Number($('pages').value), text:{}, page:0, slot:0, flip:0, filter:designs[0].occasion};
     let working = false;
+    let samplePhotos = [];
     let saved = null;
     let cachedPDF = null;
     let uploadSession = null;
@@ -105,7 +153,7 @@
 
     function setWorking(value) {
       working = value;
-      ['upload','replace','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation']
+      ['upload','upload-button','replace','replace-button','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation']
         .forEach((control) => { $(control).disabled = value; });
       if (!value) {
         $('cart').disabled = cartFinished || (!demo && (!currentVariant()?.available || !root.dataset.backend));
@@ -133,6 +181,20 @@
 
     function readState() {
       return {...state, orientation:view(), dimensions:dimensions()};
+    }
+
+    function sampleBook(book) {
+      if (!samplePhotos.length) return book;
+      const group = Number(book.design.id.split('-')[1]) - 1;
+      const first = group * 2;
+      const alternate = book.design.layout % 3 === 1;
+      const photos = [samplePhotos[first], samplePhotos[first+1]];
+      const assignments = Array.from({length:book.pages+2}, (_, index) => {
+        if (index === 0) return [alternate ? 1 : 0];
+        if (index === book.pages+1) return [alternate ? 0 : 1];
+        return index % 4 === 3 ? [0,1] : [index % 2];
+      });
+      return {...book, photos, assignments, isSample:true};
     }
 
     function renderCards() {
@@ -174,7 +236,7 @@
             $('size').closest('.cwsp-editor').scrollIntoView({block:'start'});
           }
         });
-        small(art, {...readState(), design, text:{}, assignments:[]}, 0, 160);
+        small(art, sampleBook({...readState(), design, text:{}, photos:[], assignments:[]}), 0, 160);
         $('designs').append(button);
       }
     }
@@ -188,7 +250,8 @@
       $('spec').textContent = `${state.pages} inner pages · ${state.pages / 2} double-sided sheets · 2 separate covers`;
       $('photo-count').textContent = `${state.photos.length} of ${capacity()} photos added`;
       $('page-canvas').setAttribute('aria-label', pageName(state.page,state.pages) + ' preview');
-      small($('page-canvas'), book, state.page);
+      small($('page-canvas'), state.photos.length ? book : sampleBook(book), state.page);
+      $('sample-label').hidden = !samplePhotos.length || Boolean(state.photos.length);
       $('page').replaceChildren(...Array.from({length:state.pages + 2}, (_, index) => new Option(pageName(index,state.pages), index)));
       $('page').value = state.page;
       $('prev').disabled = state.page === 0;
@@ -211,24 +274,36 @@
       render();
     }
 
-    async function addPhotos(files, replaceAll = false) {
+    async function addPhotos(files) {
       if (!files.length) return;
-      const existing = replaceAll ? [] : state.photos;
-      if (existing.length + files.length > capacity()) throw new Error(`This package holds up to ${capacity()} photos. Choose fewer photos or increase the page count.`);
-      if ([...existing.map((p) => p.file), ...files].reduce((sum, file) => sum + file.size, 0) > maxOriginals) {
-        throw new Error('The combined photo size must be under 180 MB.');
-      }
       const prepared = [];
+      const rejected = [];
+      let usedBytes = state.photos.reduce((sum, photo) => sum + photo.file.size, 0);
+      progress(0, false);
+      status(`Preparing ${files.length} selected photos…`);
+      await yieldFrame();
       for (const [i, file] of files.entries()) {
-        try { prepared.push(await decode(file)); }
-        catch (error) { throw new Error(`${file.name}: ${error.message}`); }
+        if (state.photos.length + prepared.length >= capacity()) {
+          rejected.push(`${files.length - i} exceed this package’s photo limit. Choose more inner pages to add them.`);
+          break;
+        }
+        try {
+          if (usedBytes + file.size > maxOriginals) throw new Error('Combined photo size would exceed 180 MB.');
+          prepared.push(await decode(file));
+          usedBytes += file.size;
+        } catch (error) {
+          rejected.push(`${file.name}: ${error.message}`);
+        }
         progress(Math.round((i + 1) * 100 / files.length), false);
         status(`Preparing photos · ${i + 1} of ${files.length}`);
       }
-      state.photos = existing.concat(prepared);
-      state.assignments = arrange(state.photos.length, state.pages);
-      navigate(0);
-      status(`${prepared.length} photos placed in your book.`);
+      if (prepared.length) {
+        state.photos = state.photos.concat(prepared);
+        state.assignments = arrange(state.photos.length, state.pages);
+        navigate(0);
+      }
+      const report = rejected.length ? ` ${rejected.slice(0,2).join(' · ')}${rejected.length > 2 ? ` · ${rejected.length - 2} more skipped.` : ''}` : '';
+      status(`${prepared.length} photos placed in your book.${report}`);
     }
 
     function flip(animate = true) {
@@ -256,15 +331,19 @@
       try {
         for (const slot of saved.assignments[index]) {
           const photo = saved.photos[slot];
-          const bitmap = await createImageBitmap(photo.file);
-          open.push(bitmap);
-          photos[slot] = {...photo, image:bitmap};
+          if (!photo.printSource) {
+            photos[slot] = photo;
+            continue;
+          }
+          const source = await openPhoto(photo.printSource);
+          open.push(source);
+          photos[slot] = {...photo, image:source};
         }
         const [w,h] = saved.dimensions;
         draw(canvas, w * 300, h * 300, {...saved, photos}, index);
         return await jpeg300(canvas, quality);
       } finally {
-        for (const bitmap of open) bitmap.close();
+        for (const source of open) source.close?.();
         canvas.width = 1;
       }
     }
@@ -284,25 +363,28 @@
       return pdf(jpgs, ...saved.dimensions);
     }
 
-    function openPreview() {
+    function openPreview(useSamples = false) {
       if (working) return;
-      if (state.photos.length < 2) return status('Add at least two photos for the front and back covers.');
-      saved = readState();
+      if (useSamples && !samplePhotos.length) return status('Sample photos are loading. Please try again.');
+      if (!useSamples && state.photos.length < 2) return status('Add at least two photos for the front and back covers.');
+      saved = useSamples ? sampleBook({...readState(),text:{}}) : readState();
       cachedPDF = null;
       uploadSession = null;
       cartAttempted = false;
       cartFinished = false;
       state.flip = 0;
       $('original').replaceChildren(new Option('Choose a photo', ''),
-        ...saved.photos.map((photo, i) => new Option(photo.file.name, i)));
+        ...saved.photos.flatMap((photo, i) => photo.file ? [new Option(photo.file.name, i)] : []));
+      $('original').closest('label').hidden = Boolean(saved.isSample);
       $('jpg-page').replaceChildren(...Array.from({length:saved.pages + 2}, (_, index) => new Option(pageName(index,saved.pages), index)));
       $('jpg-page').value = 0;
       const empty = saved.assignments.slice(1, -1).filter((slots) => slots.length === 0).length;
       const low = saved.photos.filter((photo) => Math.min(photo.width, photo.height) < Math.min(...saved.dimensions) * 220).length;
-      $('quality').hidden = !empty && !low;
-      $('quality').textContent = [empty && `${empty} inner pages use design artwork only.`,
+      $('quality').hidden = !saved.isSample && !empty && !low;
+      $('quality').textContent = saved.isSample ? 'Sample album · Add your own photos to make a personalised version.' : [empty && `${empty} inner pages use design artwork only.`,
         low && `${low} photos may print soft at this size.`].filter(Boolean).join(' ');
       status('', true);
+      $('cart').hidden = Boolean(saved.isSample);
       $('cart').disabled = !demo && (!currentVariant()?.available || !root.dataset.backend);
       if ($('cart').disabled) status('This package is not available to order yet.', true);
       flip();
@@ -393,12 +475,14 @@
       location.assign(cartRoot + 'cart');
     }
 
+    $('upload-button').addEventListener('click', () => $('upload').click());
+    $('replace-button').addEventListener('click', () => $('replace').click());
     $('upload').addEventListener('change', (event) => {
       const files = [...event.target.files];
       event.target.value = '';
       run(() => addPhotos(files));
     });
-    $('sample').addEventListener('click', () => run(async () => addPhotos(await samples(), true)));
+    $('sample').addEventListener('click', () => openPreview(true));
     $('replace').addEventListener('change', (event) => {
       const file = event.target.files[0];
       const index = state.assignments[state.page]?.[state.slot];
@@ -453,7 +537,7 @@
       state.text[field] = $(field).value.trim();
       small($('page-canvas'), readState(), state.page);
     }));
-    $('save').addEventListener('click', openPreview);
+    $('save').addEventListener('click', () => openPreview());
     $('close').addEventListener('click', () => preview.close());
     $('edit').addEventListener('click', () => preview.close());
     preview.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
@@ -476,11 +560,20 @@
     }, true));
     $('cart').addEventListener('click', () => run(addToCart, true));
     state.assignments = arrange(0, state.pages);
-    const book = readState();
-    small($('hero-cover'), book, 0, 360);
-    small($('hero-back'), {...book, design:designs.find((d)=>d.title === 'The Travel Journal')}, 0, 300);
-    renderCards();
-    render();
+    function renderSamples() {
+      const book = readState();
+      small($('hero-cover'), sampleBook({...book, orientation:'Portrait'}), 0, 360);
+      small($('hero-back'), sampleBook({...book, orientation:'Portrait', design:designs.find((d)=>d.title === 'The Travel Journal')}), 0, 300);
+      renderCards();
+      render();
+    }
+    renderSamples();
+    if (root.dataset.sampleSheet) {
+      loadSamples(root.dataset.sampleSheet).then((photos) => {
+        samplePhotos = photos;
+        renderSamples();
+      }).catch(() => {});
+    }
   }
 
   document.querySelectorAll('[data-cw-spiral]').forEach(mount);
