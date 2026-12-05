@@ -135,6 +135,8 @@
     const stageLabels = ['Your Book','Upload Photos','Edit Your Book','Preview'];
     let planned = 12;
     let coverPhotos = [];
+    let birthdayPeople = [];
+    let pinkParty;
     const priced = (amount) => '₹' + amount.toLocaleString('en-IN');
     const spreadPages = new Map();
     let studioPaint = null;
@@ -214,7 +216,7 @@
 
     function setWorking(value) {
       working = value;
-      ['upload','upload-button','preview-crop','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
+      ['upload','upload-button','preview-crop','preview-confirm','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
         .forEach((control) => { $(control).disabled = value; });
       updateStepButtons();
       if (!value) {
@@ -250,7 +252,9 @@
     function sampleBook(book) {
       if (!samplePhotos.length) return book;
       const group = Number(book.design.id.split('-')[1]) - 1;
-      const groupPhotos = coverPhotos[group];
+      const groupPhotos = group === 0 && coverPhotos[0]
+        ? coverPhotos[0].map((photo,i) => (i === 1 && pinkParty) || birthdayPeople[[2,-1,1,3,4,5][i]] || photo)
+        : coverPhotos[group];
       const pool = group === 3 && babyPhotos.length ? babyPhotos : groupPhotos?.length ? groupPhotos : samplePhotos.slice(group * 2, group * 2 + 2);
       const photos = pool.length > 8
         ? [0,1,3,4,6,8].map(offset => pool[(book.design.layout + offset) % pool.length])
@@ -493,8 +497,10 @@
         });
         $('filters').append(button);
       }
+      const matching = designs.filter((entry) => entry.occasion === state.filter);
+      $('design-count').textContent = `${matching.length} / ${matching.length}`;
       $('designs').replaceChildren();
-      for (const design of designs.filter((entry) => entry.occasion === state.filter)) {
+      for (const design of matching) {
         const button = document.createElement('button');
         const art = document.createElement('canvas');
         const label = document.createElement('strong');
@@ -505,6 +511,7 @@
         button.setAttribute('aria-label',design.title);
         art.setAttribute('aria-hidden','true');
         label.textContent = design.title;
+        label.className = 'cwsp-sr';
         button.type = 'button';
         button.className = 'cwsp-card';
         button.setAttribute('aria-pressed', String(design === state.design));
@@ -534,14 +541,21 @@
       $('design-title').textContent = state.design.title;
       $('price').textContent = priced(amount);
       $('plan-price').textContent = priced(amount);
+      $('package-price').textContent = priced(amount);
+      $('package-label').textContent = `Album · ${state.pages} inner pages`;
       $('upload-price').textContent = priced(amount);
-      $('upload-summary').textContent = `${state.pages} inner pages + 2 covers`;
-      $('upload-button').textContent = state.photos.length ? '＋ Add More Photos' : '＋ Select photos';
+      $('upload-summary').textContent = `${state.pages} Pages`;
+      $('upload-note').textContent = `${state.photos.length} photos · 2 separate covers`;
+      $('upload-hint').hidden = Boolean(state.photos.length);
+      $('upload-button').textContent = state.photos.length ? '＋ Add More Photos' : 'Choose photos';
       $('edit-trim').textContent = `${book.dimensions.join(' × ')} inches`;
       for (const key of ['size','pages','orientation']) {
-        $('plan-'+key).value = $(key).value;
+        if (key !== 'orientation') $('plan-'+key).value = $(key).value;
         $('edit-'+key).value = $(key).value;
       }
+      root.querySelectorAll('[data-plan-view]').forEach(button =>
+        button.setAttribute('aria-pressed',String(button.dataset.planView===book.orientation)));
+      $('product-cover').closest('.cwsp-product-scene').dataset.bookOrientation = book.orientation;
       $('edit-layout').value = String(perPage());
       planned = Math.max(2,Math.min(capacity(),planned));
       $('plan-range').max = photoLimit(40);
@@ -622,7 +636,7 @@
         spread.classList.remove('cwsp-flipping');
         requestAnimationFrame(() => spread.classList.add('cwsp-flipping'));
       }
-      $('preview-crop').disabled = working || !saved.assignments[Number($('jpg-page').value)]?.length;
+      $('preview-crop').disabled = working || previewPhoto() === undefined;
     }
 
     async function fullPage(index, quality = .93) {
@@ -684,6 +698,8 @@
       $('original').replaceChildren(new Option('Choose a photo', ''),
         ...saved.photos.flatMap((photo, i) => photo.file ? [new Option(photo.file.name, i)] : []));
       $('original').closest('label').hidden = Boolean(saved.isSample);
+      $('downloads').hidden = Boolean(saved.isSample);
+      $('downloads').open = false;
       $('jpg-page').replaceChildren(...Array.from({length:saved.pages + 2}, (_, index) => new Option(pageName(index,saved.pages), index)));
       $('jpg-page').value = 0;
       const empty = saved.assignments.slice(1, -1).filter((slots) => slots.length === 0).length;
@@ -693,6 +709,7 @@
         low && `${low} photos may print soft at this size.`].filter(Boolean).join(' ');
       status('', true);
       $('cart').hidden = Boolean(saved.isSample);
+      $('preview-confirm').hidden = Boolean(saved.isSample);
       $('cart').disabled = !demo && (!currentVariant()?.available || !root.dataset.backend);
       if ($('cart').disabled) status('This package is not available to order yet.', true);
       flip();
@@ -788,7 +805,7 @@
     root.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click',() => openTool(button.dataset.tool)));
     for (const key of ['size','pages','orientation']) {
       for (const source of ['plan-', 'edit-']) {
-        $(source+key).addEventListener('change', event => {
+        $(source+key)?.addEventListener('change', event => {
           $(key).value = event.target.value;
           $(key).dispatchEvent(new Event('change'));
           render();
@@ -880,6 +897,11 @@
     $('editor-close').addEventListener('click', () => editor.close());
     editor.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
     $('stage-back').addEventListener('click', () => changeStage(stage - 1));
+    root.querySelectorAll('[data-plan-view]').forEach(button => button.addEventListener('click', () => {
+      if (working) return;
+      $('orientation').value = button.dataset.planView;
+      $('orientation').dispatchEvent(new Event('change'));
+    }));
     $('next-upload').addEventListener('click', () => changeStage(2));
     $('add-photos').addEventListener('click', () => changeStage(2));
     $('create-album').addEventListener('click', () => {
@@ -960,15 +982,47 @@
       if (editor.open) changeStage(3);
     });
     $('edit').addEventListener('click', () => preview.close());
+    $('preview-confirm').addEventListener('click', () => {
+      if (working || !saved || saved.isSample) return;
+      persistLater();
+      preview.close();
+      status('Album ready. You can preview it or add it to cart.');
+    });
     preview.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
     $('flip-prev').addEventListener('click', () => {state.flip--; flip();});
     $('flip-next').addEventListener('click', () => {state.flip++; flip();});
-    $('jpg-page').addEventListener('change',()=>{
-      $('preview-crop').disabled=!saved?.assignments[Number($('jpg-page').value)]?.length;
+    function turnPage(direction) {
+      const button = $(direction > 0 ? 'flip-next' : 'flip-prev');
+      if (!button.disabled) button.click();
+    }
+    preview.addEventListener('keydown', event => {
+      if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.target.closest('select,input,textarea,summary')) return;
+      event.preventDefault();
+      turnPage(event.key === 'ArrowRight' ? 1 : -1);
     });
+    const pageArea = $('spread');
+    let touchStart;
+    pageArea.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && event.isPrimary) touchStart = [event.clientX,event.clientY];
+    });
+    pageArea.addEventListener('pointercancel', () => { touchStart = null; });
+    pageArea.addEventListener('pointerup', event => {
+      if (!touchStart || !event.isPrimary) return;
+      const [x,y] = touchStart;
+      touchStart = null;
+      const distance = event.clientX - x;
+      if (Math.abs(distance) > 45 && Math.abs(distance) > Math.abs(event.clientY-y)) turnPage(distance < 0 ? 1 : -1);
+    });
+    function previewPhoto() {
+      for (const side of [$('flip-left'),$('flip-right')]) {
+        if (side.parentElement.hidden || side.dataset.pageIndex === '') continue;
+        const first = saved?.assignments[Number(side.dataset.pageIndex)]?.[0];
+        if (first !== undefined) return first;
+      }
+    }
     $('preview-crop').addEventListener('click',()=>{
-      const row=saved?.assignments[Number($('jpg-page').value)]?.[0];
-      if(row!==undefined) crop.open(row);
+      const row = previewPhoto();
+      if (row !== undefined) crop.open(row);
     });
     for(const label of ['flip-left','flip-right']) {
       const canvas=$(label);
@@ -1011,6 +1065,18 @@
         coverPhotos = sheets.flatMap(photos=>[photos.slice(0,10),photos.slice(10,20)]);
         renderSamples();
       });
+    }
+    if (root.dataset.birthdayPeople) {
+      loadSamples(root.dataset.birthdayPeople,2,3).then(photos => {
+        birthdayPeople = photos;
+        renderSamples();
+      }).catch(() => {});
+    }
+    if (root.dataset.pinkParty) {
+      loadImage(root.dataset.pinkParty,!root.dataset.pinkParty.startsWith('data:')).then(image => {
+        pinkParty = {image,width:image.naturalWidth,height:image.naturalHeight};
+        renderSamples();
+      }).catch(() => {});
     }
     if (root.dataset.babySamples) {
       loadSamples(root.dataset.babySamples).then((photos) => {

@@ -114,7 +114,15 @@
     if (!collage) {
       const layout = book.design.layout;
       const normalized = front || back ? layouts[layout] : photoLayouts[layout];
-      const [x,y,w,h] = normalized.map((value,i)=>value*(i%2 ? height : cw));
+      const image = book.photos?.[slots[0]]?.image;
+      const wide = image && (image.naturalWidth || image.width) > (image.naturalHeight || image.height) * 1.2;
+      const coverRatio = wide ? 1.5 : 1.24;
+      const photoHeight = .652 + [0,.012,-.006,.004,.009][layout%5];
+      const photoWidth = Math.min(.90,height * photoHeight * coverRatio / cw);
+      const coverLayout = width > height && (front || back)
+        ? [(1-photoWidth)/2, .064, photoWidth, photoHeight]
+        : normalized;
+      const [x,y,w,h] = coverLayout.map((value,i)=>value*(i%2 ? height : cw));
       return {start,cw,front,back,collage,areas:[{row:slots[0],x:x+start,y,w,h}]};
     }
     const columns = slots.length > 4 && width > height ? 3 : slots.length === 2 && width <= height ? 1 : 2;

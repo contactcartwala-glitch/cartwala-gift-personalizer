@@ -23,7 +23,7 @@ baby_path = assets/'cartwala-spiral-baby.webp'
 baby = image_url(baby_path.name) if baby_path.exists() else ''
 markup = re.sub(r"\{\{[^}]+cartwala-spiral-hero.webp[^}]+\}\}", hero, markup)
 cover_sheets = '|'.join(image_url(f'cartwala-spiral-covers-{n}.webp') for n in range(1,5))
-local_form = f'<section class="cwsp" data-cw-spiral data-scene="{image_url('cartwala-spiral-tabletop.webp')}" data-cover-sheets="{cover_sheets}" data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
+local_form = f'<section class="cwsp" data-cw-spiral data-scene="{image_url('cartwala-spiral-tabletop.webp')}" data-cover-sheets="{cover_sheets}" data-pink-party="{image_url('cartwala-spiral-pink-party.webp')}" data-birthday-people="{image_url('cartwala-spiral-birthday-people.webp')}" data-coil="{wire}" data-baby-samples="{baby}" data-sample-sheet="data:image/webp;base64,{sheet}" data-cart-root="/" data-backend="">{markup}</section>'
 doc = '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}' + styles + '</style>' + local_form + scripts
 (qa/'demo.html').write_text(doc)
 photos = []
@@ -101,6 +101,23 @@ with sync_playwright() as p:
           }
           return red>300 && blue>300;
         }''')
+        loc('filters').get_by_role('button',name='Wedding',exact=True).click()
+        assert loc('designs').evaluate('''grid => [...grid.querySelectorAll('.cwsp-card-picture')].every(scene => {
+            const outer = scene.getBoundingClientRect();
+            const cover = scene.querySelector('canvas').getBoundingClientRect();
+            return cover.left > outer.left + 2 && cover.right < outer.right - 2
+                && cover.top > outer.top + 2 && cover.bottom < outer.bottom - 2;
+        })''')
+        loc('filters').get_by_role('button',name='Birthday',exact=True).click()
+        loc('designs').get_by_role('button',name='Pink Party').click()
+        loc('orientation').select_option('Landscape')
+        assert loc('product-cover').evaluate('''c => {
+           const scene = c.closest('.cwsp-product-scene').getBoundingClientRect();
+           const book = c.getBoundingClientRect();
+           return book.left > scene.left + 8 && book.right < scene.right - 8 && c.width / c.height === 1.5;
+        }''')
+        loc('product-back').click()
+        loc('filters').get_by_role('button',name='Travel',exact=True).click()
         loc('designs').get_by_role('button',name='Weekend Away').click()
         for o,n,s in itertools.product(['Portrait','Landscape'],[10,20,30,40],['4×6','6×9','8×12']):
             loc('orientation').select_option(o)
@@ -116,6 +133,7 @@ with sync_playwright() as p:
         loc('start-design').click()
         expect(loc('stage-title')).to_have_text('Your Book')
         loc('album-editor').get_by_role('button',name='6 per page',exact=True).click()
+        loc('album-editor').get_by_role('button',name='Landscape' if viewport['width']==1440 else 'Portrait',exact=True).click()
         loc('next-upload').click()
         expect(loc('stage-title')).to_have_text('Upload Photos')
         expect(loc('create-album')).to_be_disabled()
@@ -185,6 +203,7 @@ with sync_playwright() as p:
         loc('crop-brightness').evaluate("(e)=>{e.value=115; e.dispatchEvent(new Event('input',{bubbles:true}))}")
         loc('crop-apply').click()
         assert cropped!=loc('flip-left').evaluate('(c) => c.toDataURL()')
+        loc('downloads').locator('summary').click()
         with page.expect_download() as cover_download:
             loc('jpg').click()
         cover_jpg=Path(cover_download.value.path()).read_bytes()

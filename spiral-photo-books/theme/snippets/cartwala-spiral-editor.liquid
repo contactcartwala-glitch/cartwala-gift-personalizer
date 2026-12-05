@@ -18,6 +18,7 @@
       <p>Choose a theme, then select your album design.</p>
     </div>
     <div class="cwsp-filters" data-filters aria-label="Filter designs by occasion"></div>
+    <p class="cwsp-design-count cwsp-muted" data-design-count></p>
     <div class="cwsp-grid" data-designs></div>
   </section>
 </div>
@@ -27,6 +28,7 @@
   <div class="cwsp-product">
     <div class="cwsp-product-picture">
       <div class="cwsp-product-scene"><div class="cwsp-bound cwsp-product-book"><canvas data-product-cover role="img" aria-label="Sample spiral book cover"></canvas></div></div>
+      <p class="cwsp-muted cwsp-product-note">This is a computer-generated preview. Printed colours and details may vary slightly.</p>
       <button type="button" class="cwsp-secondary" data-sample>View sample album</button>
       <p class="cwsp-muted" data-product-status role="status"></p>
     </div>
@@ -88,19 +90,24 @@
       <div class="cwsp-plan-options">
         <h4>Album size &amp; pages</h4>
         <label>Album size <select data-plan-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
-        <label>Album orientation <select data-plan-orientation><option>Portrait</option><option>Landscape</option></select></label>
+        <div class="cwsp-plan-orientation" role="group" aria-label="Album orientation">
+          <span>Album orientation</span>
+          <div class="cwsp-row"><button type="button" data-plan-view="Landscape">Landscape</button><button type="button" data-plan-view="Portrait">Portrait</button></div>
+        </div>
         <label>Inner pages <select data-plan-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
       </div>
+      <div class="cwsp-plan-package"><span data-package-label></span><output data-package-price></output></div>
       <div class="cwsp-total"><strong>Book total</strong><output data-plan-price></output></div>
       <button type="button" class="cwsp-primary" data-next-upload>Next · Upload photos →</button>
     </div>
     <div class="cwsp-import" data-stage="2" hidden>
       <div class="cwsp-upload-heading"><h3>Upload your photos</h3><p class="cwsp-muted" data-photo-count></p></div>
       <div class="cwsp-upload-area">
-        <button type="button" data-upload-button>＋ Add More Photos</button>
+        <div data-upload-hint><h3>Drop your photos here</h3><p class="cwsp-muted">or choose photos from your device</p></div>
+        <button type="button" data-upload-button>Choose photos</button>
         <input data-upload type="file" accept="image/*,.heic,.heif" multiple hidden>
       </div>
-      <div class="cwsp-upload-summary"><strong data-upload-summary></strong><output data-upload-price></output></div>
+      <div class="cwsp-upload-summary"><div><strong data-upload-summary></strong><p class="cwsp-muted" data-upload-note></p></div><output data-upload-price></output></div>
       <progress data-progress hidden value="0" max="100" aria-label="Photo preparation and upload progress"></progress>
       <div class="cwsp-uploads" data-uploads></div>
       <button type="button" class="cwsp-primary" data-create-album>Auto Design my book →</button>
@@ -154,24 +161,28 @@
 
 <dialog class="cwsp-dialog cwsp-preview-dialog" data-preview aria-labelledby="cwsp-preview-title">
   <div class="cwsp-dialog-head"><h2 id="cwsp-preview-title">Album preview</h2><button type="button" data-close aria-label="Close preview">×</button></div>
-  <div class="cwsp-dialog-book">
-    <button type="button" data-flip-prev aria-label="Previous spread">‹</button>
+  <div class="cwsp-dialog-book" tabindex="0" aria-label="Album pages. Swipe or use the arrow keys to turn pages.">
+    <button type="button" data-flip-prev aria-label="Previous spread">←</button>
     <div class="cwsp-spread" data-spread>
       <div class="cwsp-bound cwsp-flip-first"><canvas data-flip-left role="img" aria-label="First page"></canvas></div>
       <div class="cwsp-bound cwsp-flip-second" data-flip-other hidden><canvas data-flip-right role="img" aria-label="Second page"></canvas></div>
     </div>
-    <button type="button" data-flip-next aria-label="Next spread">›</button>
+    <button type="button" data-flip-next aria-label="Next spread">→</button>
   </div>
   <p class="cwsp-muted cwsp-flip-label" data-flip-label aria-live="polite"></p>
+  <p class="cwsp-muted cwsp-preview-help">Swipe or use the arrows to turn pages.</p>
   <p class="cwsp-muted" data-quality hidden></p>
   <div class="cwsp-row cwsp-preview-modes" aria-label="Preview background"><button type="button" data-preview-mode="light" aria-pressed="true">Light</button><button type="button" data-preview-mode="dark" aria-pressed="false">Dark</button></div>
-  <div class="cwsp-row cwsp-downloads">
+  <details class="cwsp-downloads" data-downloads>
+    <summary>Download files</summary>
+    <div class="cwsp-row">
     <button type="button" data-pdf>Print PDF</button>
     <label>Choose a page <select data-jpg-page aria-label="Choose a page to download"></select></label>
     <button type="button" data-jpg>Download JPG</button>
     <label>Original photos <select data-original aria-label="Download original photo"></select></label>
-  </div>
-  <div class="cwsp-row cwsp-dialog-actions"><button type="button" data-edit>Edit again</button><button type="button" data-preview-crop>Crop photo on this page</button><button type="button" class="cwsp-primary" data-cart>Add to Cart</button></div>
+    </div>
+  </details>
+  <div class="cwsp-row cwsp-dialog-actions"><button type="button" data-edit>Edit again</button><button type="button" data-preview-crop>Edit this page</button><button type="button" data-preview-confirm>Save &amp; continue</button><button type="button" class="cwsp-primary" data-cart>Add to Cart</button></div>
   <progress data-preview-progress hidden value="0" max="100" aria-label="Preparing print files"></progress>
   <p class="cwsp-status" data-preview-status role="status" aria-live="polite"></p>
 </dialog>
