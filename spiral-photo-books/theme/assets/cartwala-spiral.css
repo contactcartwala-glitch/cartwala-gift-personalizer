@@ -88,8 +88,6 @@
 .cwsp .cwsp-back {margin-bottom:1rem;font-size:.9rem}
 .cwsp-product {display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(1rem,4vw,3rem);align-items:start}
 .cwsp-product-picture {display:grid;justify-items:center;gap:.85rem;padding:1.5rem 1.3rem .8rem;border-radius:8px;min-width:0}
-.cwsp-product-book {max-width:91%;margin:.5rem 0}
-.cwsp-product-book canvas {max-height:380px}
 .cwsp-product-info {display:grid;gap:.85rem;padding-top:.5rem;min-width:0}
 .cwsp-price {font-size:1.65rem;font-weight:750;color:var(--cwsp-orange-dark)}
 .cwsp-config {display:grid;gap:.75rem}
@@ -154,7 +152,6 @@
   .cwsp-card-picture {height:150px}
   .cwsp-card-picture canvas {max-height:122px}
   .cwsp-product,.cwsp-work {grid-template-columns:minmax(0,1fr)}
-  .cwsp-product-book canvas {max-height:260px}
   .cwsp-stage canvas {max-height:34dvh}
   .cwsp-steps button {flex-direction:column;font-size:.72rem;padding:.3rem .14rem;gap:.25rem;line-height:1.15}
   .cwsp-dialog-head {padding:.6rem .8rem}
@@ -282,7 +279,6 @@
 .cwsp .cwsp-card-action {display:block;width:100%;padding:10px 5px;text-align:center;background:#ff6900;color:white;font-weight:700;font-size:clamp(14px,1.45vw,20px)}
 .cwsp .cwsp-product-picture {padding:0;background:white}
 .cwsp-product-scene {border-radius:8px;padding:0}
-.cwsp-product-scene[data-book-orientation=Portrait] .cwsp-product-book {width:42%}
 .cwsp-product-brand {letter-spacing:.13em;color:#904616;font-weight:700;text-transform:uppercase;font-size:.77rem}
 .cwsp .cwsp-product-info [data-start-design] {width:100%;border-radius:999px;background:#ff6900!important;border-color:#ff6900!important}
 .cwsp-studio-art {aspect-ratio:var(--cwsp-page-ratio);position:relative;background:#fff}
@@ -341,8 +337,6 @@
   content:"";position:absolute;z-index:-1;left:13%;right:7%;top:82%;height:10%;
   background:radial-gradient(ellipse,#261d1580 0%,#31271948 40%,transparent 72%);transform:rotate(-2deg);
 }
-.cwsp .cwsp-product-scene[data-book-orientation=Portrait] .cwsp-product-book {width:38%}
-.cwsp .cwsp-product-scene[data-book-orientation=Portrait]::before {left:24%;right:16%;top:85%}
 .cwsp :is(.cwsp-card-picture,.cwsp-product-scene) .cwsp-bound {
   transform:perspective(1050px) translateY(5%) rotateY(-8deg) rotateZ(-2deg);
   filter:drop-shadow(4px 5px 4px #241b153d);
@@ -406,3 +400,55 @@
 .cwsp-size-guide strong {font-size:.86rem}
 .cwsp-size-guide small {font-size:.72rem;color:var(--cwsp-muted)}
 .cwsp-protection {line-height:1.45}
+
+
+.cwsp-product-scene {container-type:inline-size}
+.cwsp .cwsp-product-scene::before {content:none}
+.cwsp-measured-book {
+  position:absolute;
+  isolation:isolate;
+  width:calc(var(--book-width, 4) * 4.55cqw);
+  aspect-ratio:var(--book-width, 4) / var(--book-height, 6);
+  bottom:13%;
+  left:47%;
+  translate:-50% 0;
+}
+.cwsp-measured-book::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:auto -7% -6px -7%;
+  height:17px;
+  background:radial-gradient(ellipse,#291d1570,transparent 70%);
+}
+.cwsp .cwsp-product-scene[data-book-pose] .cwsp-product-book {
+  width:100%;max-width:none;margin:0;transform:none;
+}
+.cwsp-ruler {
+  position:absolute;
+  display:grid;
+  place-items:center;
+  color:#201810;
+  filter:drop-shadow(0 1px 1px #fff9);
+  pointer-events:none;
+}
+.cwsp-ruler::before {
+  content:"";
+  position:absolute;
+  border:solid #302319;
+}
+.cwsp-ruler span {
+  position:relative;
+  padding:.11rem .32rem;
+  background:#fff9ee;
+  border-radius:4px;
+  font-size:clamp(.65rem,1.15vw,.82rem);
+  font-weight:700;
+  line-height:1.2;
+  white-space:nowrap;
+}
+.cwsp-ruler-width {left:0;right:0;top:calc(100% + 7px);height:1.2rem}
+.cwsp-ruler-width::before {inset:calc(50% - 3px) 0 auto;height:6px;border-width:0 1px;background:linear-gradient(#302319,#302319) center / 100% 1px no-repeat}
+.cwsp-ruler-height {top:0;bottom:0;left:calc(100% + 7px);width:1.2rem}
+.cwsp-ruler-height::before {inset:0 auto 0 calc(50% - 3px);width:6px;border-width:1px 0;background:linear-gradient(#302319,#302319) center / 1px 100% no-repeat}
+.cwsp-ruler-height span {writing-mode:vertical-rl}

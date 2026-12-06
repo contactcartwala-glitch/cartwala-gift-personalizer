@@ -150,6 +150,24 @@ with sync_playwright() as p:
                 '(items)=>items.map(e=>[e.offsetWidth,e.offsetHeight])')
             assert all((w>h)==(orientation=='Landscape') for w,h in boxes)
             assert [pair[0] for pair in boxes]==sorted(pair[0] for pair in boxes)
+        for orientation in ['Portrait','Landscape']:
+            loc('orientation').select_option(orientation)
+            widths = []
+            for size, dimensions in [('4×6',(4,6)),('6×9',(6,9)),('8×12',(8,12))]:
+                loc('size').select_option(size)
+                w,h = dimensions[::-1] if orientation=='Landscape' else dimensions
+                expect(loc('mock-width')).to_have_text(f'{w} in wide')
+                expect(loc('mock-height')).to_have_text(f'{h} in tall')
+                box=loc('product-cover').bounding_box()
+                widths.append(box['width'])
+                assert abs(box['width']/box['height']-w/h)<.025
+                scene=loc('product-cover').locator('xpath=ancestor::*[contains(@class,"cwsp-product-scene")]').bounding_box()
+                for ruler in [loc('mock-width'),loc('mock-height')]:
+                    label=ruler.bounding_box()
+                    assert label['x']>=scene['x'] and label['y']>=scene['y']
+                    assert label['x']+label['width']<=scene['x']+scene['width']
+                    assert label['y']+label['height']<=scene['y']+scene['height']
+            assert abs(widths[1]/widths[0]-1.5)<.03 and abs(widths[2]/widths[0]-2)<.03
         for o,n,s in itertools.product(['Portrait','Landscape'],[10,20,30,40],['4×6','6×9','8×12']):
             loc('orientation').select_option(o)
             loc('pages').select_option(str(n))

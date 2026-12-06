@@ -593,6 +593,11 @@
       root.querySelectorAll('[data-layout-count]').forEach(button => button.setAttribute('aria-pressed',String(Number(button.dataset.layoutCount)===perPage())));
       $('spec').textContent = `${state.pages} inner pages · ${state.pages / 2} double-sided sheets · 2 separate covers`;
       const [width, height] = book.dimensions;
+      productScene.style.setProperty('--book-width',String(width));
+      productScene.style.setProperty('--book-height',String(height));
+      $('mock-width').textContent = width + ' in wide';
+      $('mock-height').textContent = height + ' in tall';
+      $('product-cover').setAttribute('aria-label','Spiral photo book, ' + width + ' inches wide and ' + height + ' inches tall');
       const sizeLabel = width + ' in wide × ' + height + ' in tall';
       const cm = value => (value*2.54).toFixed(1);
       $('trim').textContent = 'Finished page: ' + sizeLabel + ' (' + cm(width) + ' × ' + cm(height) + ' cm)';
