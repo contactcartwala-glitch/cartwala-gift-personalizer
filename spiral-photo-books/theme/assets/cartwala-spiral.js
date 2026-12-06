@@ -575,7 +575,6 @@
       $('upload-note').textContent = `${state.photos.length} photos · 2 separate covers`;
       $('upload-hint').hidden = Boolean(state.photos.length);
       $('upload-button').textContent = state.photos.length ? '＋ Add More Photos' : 'Choose photos';
-      $('edit-trim').textContent = `${book.dimensions.join(' × ')} inches`;
       for (const key of ['size','pages','orientation']) {
         if (key !== 'orientation') $('plan-'+key).value = $(key).value;
         $('edit-'+key).value = $(key).value;
@@ -594,7 +593,19 @@
       root.querySelectorAll('[data-layout-count]').forEach(button => button.setAttribute('aria-pressed',String(Number(button.dataset.layoutCount)===perPage())));
       $('spec').textContent = `${state.pages} inner pages · ${state.pages / 2} double-sided sheets · 2 separate covers`;
       const [width, height] = book.dimensions;
-      $('trim').textContent = `Finished page size · ${width} × ${height} inches`;
+      const sizeLabel = width + ' in wide × ' + height + ' in tall';
+      const cm = value => (value*2.54).toFixed(1);
+      $('trim').textContent = 'Finished page: ' + sizeLabel + ' (' + cm(width) + ' × ' + cm(height) + ' cm)';
+      $('plan-trim').textContent = sizeLabel;
+      $('edit-trim').textContent = sizeLabel;
+      for (const example of root.querySelectorAll('[data-size-example]')) {
+        const [short,long] = sizes[example.dataset.sizeExample];
+        const [w,h] = book.orientation === 'Landscape' ? [long,short] : [short,long];
+        example.style.setProperty('--size-width',String(w));
+        example.style.setProperty('--size-height',String(h));
+        example.toggleAttribute('data-selected',example.dataset.sizeExample === $('size').value);
+        example.querySelector('[data-example-dimensions]').textContent = w + ' × ' + h + ' in';
+      }
       $('plan').textContent = `${state.pages} inner pages + covers · ${planned} planned photos`;
       small($('product-cover'), sampleBook({...book, photos:[], assignments:[], text:{}}), 0, 660);
       $('photo-count').textContent = `${state.photos.length} of ${capacity()} photos added`;
@@ -1071,7 +1082,8 @@
       const instructions = new Blob(['13 × 19 inches. Actual Size (100%). Duplex, flip on long edge.\n',
         'Print COVER STOCK and INNER STOCK as separate jobs. Test front/back registration.\n',
         'Cut on the marks. Keep sheet 1 on top. Gather cut stacks left to right, then top to bottom.\n',
-        'Gather P slots in number order. C1 is the front cover and C2 is the back cover.\n']);
+        'Gather P slots in number order. C1 is the front cover and C2 is the back cover.\n',
+        'Bind with one clear, colourless protective sheet outside each printed cover. Do not print on them.\n']);
       download(await zipFiles([{name:'13x19-duplex.pdf',blob:imposed},{name:'READ-ME.txt',blob:instructions}]),
         'cartwala-spiral-print.zip');
       status('Print ZIP downloaded.', true);

@@ -363,3 +363,46 @@
     max-height:38dvh;overflow:auto;box-shadow:0 3px 16px #0003;
   }
 }
+
+.cwsp-size-guide {
+  padding:.7rem .6rem .6rem;
+  border:1px solid #e3ddd6;
+  border-radius:8px;
+  background:#faf8f5;
+}
+.cwsp-size-guide ul {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:.22rem;
+  padding:0;
+  margin:0 0 .45rem;
+  list-style:none;
+}
+.cwsp-size-guide li {
+  display:grid;
+  justify-items:center;
+  align-items:end;
+  grid-template-rows:74px auto auto;
+  padding:.3rem .12rem;
+  border:1px solid transparent;
+  border-radius:6px;
+  text-align:center;
+  line-height:1.25;
+}
+.cwsp-size-guide li[data-selected] {
+  border-color:#d88049;
+  background:#fff1e7;
+}
+.cwsp-size-outline {
+  width:calc(var(--size-width) * 5.75px);
+  height:calc(var(--size-height) * 5.75px);
+  margin-bottom:3px;
+  box-sizing:border-box;
+  border:1px solid #92755c;
+  border-left:4px dotted #92755c;
+  border-radius:2px 3px 3px 2px;
+  background:#fffdfa;
+}
+.cwsp-size-guide strong {font-size:.86rem}
+.cwsp-size-guide small {font-size:.72rem;color:var(--cwsp-muted)}
+.cwsp-protection {line-height:1.45}

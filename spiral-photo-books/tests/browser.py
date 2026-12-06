@@ -140,6 +140,16 @@ with sync_playwright() as p:
           return signatures.size === 24;
         }""")
         loc('designs').get_by_role('button',name='Weekend Away').click()
+        assert page.get_by_text('Clear protective sheets included.',exact=True).is_visible()
+        layouts = page.locator('[data-size-example]')
+        for orientation, expected in [('Portrait',['4 × 6 in','6 × 9 in','8 × 12 in']),
+                                      ('Landscape',['6 × 4 in','9 × 6 in','12 × 8 in'])]:
+            loc('orientation').select_option(orientation)
+            assert layouts.locator('strong').all_text_contents()==expected
+            boxes=layouts.locator('.cwsp-size-outline').evaluate_all(
+                '(items)=>items.map(e=>[e.offsetWidth,e.offsetHeight])')
+            assert all((w>h)==(orientation=='Landscape') for w,h in boxes)
+            assert [pair[0] for pair in boxes]==sorted(pair[0] for pair in boxes)
         for o,n,s in itertools.product(['Portrait','Landscape'],[10,20,30,40],['4×6','6×9','8×12']):
             loc('orientation').select_option(o)
             loc('pages').select_option(str(n))
@@ -154,7 +164,7 @@ with sync_playwright() as p:
         loc('start-design').click()
         expect(loc('stage-title')).to_have_text('Your Book')
         loc('album-editor').get_by_role('button',name='6 per page',exact=True).click()
-        loc('album-editor').get_by_role('button',name='Landscape' if viewport['width']==1440 else 'Portrait',exact=True).click()
+        loc('album-editor').get_by_role('button',name='Landscape · Wide' if viewport['width']==1440 else 'Portrait · Tall',exact=True).click()
         loc('next-upload').click()
         expect(loc('stage-title')).to_have_text('Upload Photos')
         expect(loc('create-album')).to_be_disabled()

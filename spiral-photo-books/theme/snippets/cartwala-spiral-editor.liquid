@@ -38,11 +38,19 @@
       <output class="cwsp-price" data-price>₹199</output>
       <p class="cwsp-muted" data-spec></p>
       <div class="cwsp-config">
-        <label>Album size <select data-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
+        <label>Album size <select data-size><option value="4×6">4 × 6 in · Standard photo size</option><option value="6×9">6 × 9 in · Medium album</option><option value="8×12">8 × 12 in · Large album</option></select></label>
         <label>Inner pages <select data-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
-        <label>Orientation <select data-orientation><option>Portrait</option><option>Landscape</option></select></label>
+        <label>Orientation <select data-orientation><option value="Portrait">Portrait · Tall</option><option value="Landscape">Landscape · Wide</option></select></label>
       </div>
-      <p class="cwsp-trim" data-trim></p>
+      <section class="cwsp-size-guide" aria-label="Album size comparison">
+        <ul aria-label="Album sizes shown at the same scale">
+          <li data-size-example="4×6"><div class="cwsp-size-outline" aria-hidden="true"></div><strong data-example-dimensions></strong><small>Standard photo</small></li>
+          <li data-size-example="6×9"><div class="cwsp-size-outline" aria-hidden="true"></div><strong data-example-dimensions></strong><small>Medium album</small></li>
+          <li data-size-example="8×12"><div class="cwsp-size-outline" aria-hidden="true"></div><strong data-example-dimensions></strong><small>Large album</small></li>
+        </ul>
+        <p class="cwsp-trim" data-trim aria-live="polite"></p>
+      </section>
+      <p class="cwsp-muted cwsp-protection"><strong>Clear protective sheets included.</strong> One at the front and one at the back, with the printed covers visible through them.</p>
       <button type="button" class="cwsp-primary" data-start-design>Start design</button>
       {% unless spiral_product.handle == 'cartwala-spiral-photo-book' %}
         <p class="cwsp-muted" data-demo>Preview mode. Add to Cart simulates a cart item.</p>
@@ -89,11 +97,12 @@
       </div>
       <div class="cwsp-plan-options">
         <h4>Album size &amp; pages</h4>
-        <label>Album size <select data-plan-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
+        <label>Album size <select data-plan-size><option value="4×6">4 × 6 in · Standard photo size</option><option value="6×9">6 × 9 in · Medium album</option><option value="8×12">8 × 12 in · Large album</option></select></label>
         <div class="cwsp-plan-orientation" role="group" aria-label="Album orientation">
           <span>Album orientation</span>
-          <div class="cwsp-row"><button type="button" data-plan-view="Landscape">Landscape</button><button type="button" data-plan-view="Portrait">Portrait</button></div>
+          <div class="cwsp-row"><button type="button" data-plan-view="Landscape">Landscape · Wide</button><button type="button" data-plan-view="Portrait">Portrait · Tall</button></div>
         </div>
+        <p class="cwsp-trim" data-plan-trim aria-live="polite"></p>
         <label>Inner pages <select data-plan-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
       </div>
       <div class="cwsp-plan-package"><span data-package-label></span><output data-package-price></output></div>
@@ -130,8 +139,8 @@
       </div>
       <div class="cwsp-controls" data-studio-photo-tools>
         <div class="cwsp-tool-panel" data-tool-panel="size" hidden>
-          <label>Album size <select data-edit-size><option value="4×6">4 × 6 inches</option><option value="6×9">6 × 9 inches</option><option value="8×12">8 × 12 inches</option></select></label>
-          <label>Orientation <select data-edit-orientation><option>Portrait</option><option>Landscape</option></select></label>
+          <label>Album size <select data-edit-size><option value="4×6">4 × 6 in · Standard photo size</option><option value="6×9">6 × 9 in · Medium album</option><option value="8×12">8 × 12 in · Large album</option></select></label>
+          <label>Orientation <select data-edit-orientation><option value="Portrait">Portrait · Tall</option><option value="Landscape">Landscape · Wide</option></select></label>
           <label>Inner pages <select data-edit-pages><option>10</option><option>20</option><option>30</option><option>40</option></select></label>
           <p class="cwsp-muted" data-edit-trim></p>
         </div>

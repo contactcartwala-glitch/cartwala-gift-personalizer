@@ -26,6 +26,7 @@ After cutting, collect the stacks in front-side slot order (left to right, then 
 Keep each slot stack in sheet order, or sort by its P number before binding.
 C1 is the front cover. Put the P stacks in sequence behind it, then C2 as the back cover.
 The printable artwork reserves the 0.30-inch spiral gutter.
+Bind with one clear, colourless protective sheet outside each printed cover. Do not print on them.
 """
 
 
