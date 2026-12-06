@@ -402,12 +402,12 @@
 .cwsp-protection {line-height:1.45}
 
 
-.cwsp-product-scene {container-type:inline-size}
+.cwsp-product-scene {container-type:inline-size;--cwsp-inch:4.55cqw}
 .cwsp .cwsp-product-scene::before {content:none}
 .cwsp-measured-book {
   position:absolute;
   isolation:isolate;
-  width:calc(var(--book-width, 4) * 4.55cqw);
+  width:calc(var(--book-width, 4) * var(--cwsp-inch));
   aspect-ratio:var(--book-width, 4) / var(--book-height, 6);
   bottom:13%;
   left:47%;
@@ -452,3 +452,34 @@
 .cwsp-ruler-height {top:0;bottom:0;left:calc(100% + 7px);width:1.2rem}
 .cwsp-ruler-height::before {inset:0 auto 0 calc(50% - 3px);width:6px;border-width:1px 0;background:linear-gradient(#302319,#302319) center / 1px 100% no-repeat}
 .cwsp-ruler-height span {writing-mode:vertical-rl}
+
+.cwsp-reference-ruler {
+  position:absolute;
+  left:8%;
+  bottom:13%;
+  width:calc(1 * var(--cwsp-inch));
+  height:calc(4.2 * var(--cwsp-inch));
+  padding-block:calc(.1315 * var(--cwsp-inch));
+  border-radius:2px;
+  background:linear-gradient(90deg,#e5ad57,#f6d28b 60%,#d9a653);
+  color:#2c200f;
+  box-shadow:2px 2px 4px #34261c55;
+}
+.cwsp-reference-ticks {
+  position:relative;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  align-items:end;
+  padding-inline-end:2px;
+  border-block:1px solid #63451d;
+  font:700 clamp(5px,1.65cqw,10px)/1 Arial,sans-serif;
+}
+.cwsp-reference-ticks::before {
+  content:"";
+  position:absolute;
+  inset:0 auto 0 0;
+  width:34%;
+  background:repeating-linear-gradient(to bottom,#63451d 0 1px,transparent 1px 10%);
+}

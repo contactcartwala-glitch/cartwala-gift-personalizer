@@ -141,6 +141,7 @@ with sync_playwright() as p:
         }""")
         loc('designs').get_by_role('button',name='Weekend Away').click()
         assert page.get_by_text('Clear protective sheets included.',exact=True).is_visible()
+        assert page.get_by_text('Shown beside a 10 cm ruler for scale.',exact=True).is_visible()
         layouts = page.locator('[data-size-example]')
         for orientation, expected in [('Portrait',['4 × 6 in','6 × 9 in','8 × 12 in']),
                                       ('Landscape',['6 × 4 in','9 × 6 in','12 × 8 in'])]:
@@ -160,6 +161,10 @@ with sync_playwright() as p:
                 expect(loc('mock-height')).to_have_text(f'{h} in tall')
                 box=loc('product-cover').bounding_box()
                 widths.append(box['width'])
+                ruler=loc('mock-reference').bounding_box()
+                assert abs(ruler['width']/box['width']-1/w)<.02
+                assert abs(ruler['height']/box['height']-4.2/h)<.02
+                assert ruler['x']+ruler['width'] < box['x']
                 assert abs(box['width']/box['height']-w/h)<.025
                 scene=loc('product-cover').locator('xpath=ancestor::*[contains(@class,"cwsp-product-scene")]').bounding_box()
                 for ruler in [loc('mock-width'),loc('mock-height')]:
