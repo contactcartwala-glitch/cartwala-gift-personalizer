@@ -147,7 +147,7 @@ with sync_playwright() as p:
         assert loc('uploads').locator('canvas').count()==8
         loc('create-album').click()
         expect(loc('stage-title')).to_have_text('Edit Your Book')
-        assert loc('edit-spreads').locator('canvas').count() in (12,42)
+        assert loc('edit-spreads').locator('canvas').count() in (14,44)
         loc('album-editor').get_by_role('button',name='Arrange',exact=True).click()
         loc('auto').click()
         loc('album-editor').get_by_role('button',name='Options',exact=True).click()
@@ -206,8 +206,15 @@ with sync_playwright() as p:
             loc('jpg').click()
         cover_jpg=Path(cover_download.value.path()).read_bytes()
         loc('flip-next').click()
-        expect(loc('flip-label')).to_have_text('Page 1')
+        expect(loc('flip-label')).to_have_text('Inside front cover · Page 1')
         assert loc('spread').get_attribute('data-open-spread') == ''
+        pixels = loc('flip-left').evaluate('(c) => Array.from(c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data)')
+        assert max(pixels[:3])-min(pixels[:3]) >= 4, pixels
+        loc('jpg-page').select_option('front-inside')
+        with page.expect_download() as inside:
+            loc('jpg').click()
+        assert inside.value.suggested_filename == 'front-inside-cover.jpg'
+
         loc('jpg-page').select_option('2')
         with page.expect_download() as download:
             loc('jpg').click()
@@ -226,7 +233,13 @@ with sync_playwright() as p:
         out=qa/f"sample-{viewport['width']}.pdf"
         download.value.save_as(out)
         reader=PdfReader(out)
-        assert len(reader.pages)==(42 if viewport['width']==1440 else 12)
+        assert len(reader.pages)==(44 if viewport['width']==1440 else 14)
+        with page.expect_download() as imposed:
+            loc('sheet-pdf').click()
+        sheets=PdfReader(imposed.value.path())
+        assert all((float(p.mediabox.width),float(p.mediabox.height))==(936,1368) for p in sheets.pages)
+        assert 'COVER STOCK' in sheets.pages[0].extract_text()
+        assert 'INNER STOCK' in sheets.pages[-1].extract_text()
         cover_image=reader.pages[0]['/Resources']['/XObject']['/Img'].get_object()
         assert cover_image.get_data()==cover_jpg
         assert all((float(x.mediabox.width),float(x.mediabox.height))==(size[0]/300*72,size[1]/300*72) for x in reader.pages)
@@ -249,7 +262,7 @@ with sync_playwright() as p:
         expect(loc('cart')).to_be_hidden()
         expect(loc('original')).to_be_hidden()
         loc('flip-next').click()
-        expect(loc('flip-label')).to_have_text('Page 1')
+        expect(loc('flip-label')).to_have_text('Inside front cover · Page 1')
         assert loc('flip-right').evaluate('(c) => new Set(c.getContext("2d").getImageData(c.width*.2,c.height*.18,c.width*.6,c.height*.62).data).size > 25')
         for _ in range((40 if viewport['width']==1440 else 10)//2+1):
             loc('flip-next').click()

@@ -1,15 +1,17 @@
 (() => {
   const designs = window.CartwalaSpiralDesigns;
   const {draw, arrange, geometry} = window.CartwalaSpiralRender;
-  const {jpeg300, pdf} = window.CartwalaSpiralPrint;
+  const {jpeg300, pdf, imposedPDF, zipFiles} = window.CartwalaSpiralPrint;
   const prices = {10:[199,299,399],20:[349,499,699],30:[499,699,999],40:[649,899,1299]};
   const sizes = {'4×6':[4,6], '6×9':[6,9], '8×12':[8,12]};
   const maxFile = 20 * 1024 * 1024;
   const maxOriginals = 180 * 1024 * 1024;
   const extension = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic'};
   const pad = (n) => String(n).padStart(3, '0');
-  const pageName = (index, pages) => index === 0 ? 'Front cover' : index === pages + 1 ? 'Back cover' : `Page ${index}`;
-  const filePage = (index, pages) => `${pad(index)}-${index === 0 ? 'front-cover' : index === pages + 1 ? 'back-cover' : 'page'}.jpg`;
+  const insideNames = {'front-inside':'Inside front cover','back-inside':'Inside back cover'};
+  const readingOrder = pages => [0,'front-inside',...Array.from({length:pages},(_,n)=>n+1),'back-inside',pages+1];
+  const pageName = (index, pages) => insideNames[index] || (index === 0 ? 'Front cover' : index === pages + 1 ? 'Back cover' : `Page ${index}`);
+  const filePage = (index, pages) => index in insideNames ? `${index}-cover.jpg` : `${pad(index)}-${index === 0 ? 'front-cover' : index === pages + 1 ? 'back-cover' : 'page'}.jpg`;
   const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   function download(blob, name) {
@@ -216,7 +218,7 @@
 
     function setWorking(value) {
       working = value;
-      ['upload','upload-button','preview-confirm','sample','auto','save','cart','pdf','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
+      ['upload','upload-button','preview-confirm','sample','auto','save','cart','pdf','sheet-pdf','print-zip','originals-zip','jpg','edit','close','flip-prev','flip-next','original','jpg-page','size','pages','orientation','photos-per-page','create-album','next-upload','add-photos','editor-close','stage-back']
         .forEach((control) => { $(control).disabled = value; });
       updateStepButtons();
       if (!value) {
@@ -431,7 +433,7 @@
     }
 
     function mountPhotoHits(canvas,hits,book,index,host) {
-      const areas = book.isSample || index===null ? [] :
+      const areas = book.isSample || index in insideNames || index===null ? [] :
         geometry(canvas.width,canvas.height,book,index).areas.filter(area=>area.row!==undefined);
       const key = JSON.stringify(areas);
       if (hits.dataset.areas===key) return;
@@ -466,36 +468,30 @@
     }
 
     function ensureStudioSpreads() {
-      const length = state.pages + 2;
+      const length = state.pages + 4;
       if (spreadPages.size !== length) {
         crop.clear();
         spreadPages.clear();
         const container = $('edit-spreads');
         container.replaceChildren();
-        const spreads = [[state.pages+1,0],[null,1]];
-        for (let i=2; i<=state.pages; i+=2) spreads.push([i,i < state.pages ? i+1 : null]);
+        const spreads = [[state.pages+1,0],['front-inside',1]];
+        for (let i=2; i<=state.pages; i+=2) spreads.push([i,i < state.pages ? i+1 : 'back-inside']);
         for (const [left,right] of spreads) {
           const row = document.createElement('div');
           row.className = 'cwsp-studio-spread';
           for (const index of [left,right]) {
             const side = document.createElement('div');
             side.className = 'cwsp-studio-side';
-            if (index === null) {
-              const blank = document.createElement('div');
-              blank.className = 'cwsp-studio-blank';
-              side.append(blank);
-            } else {
-              const canvas = document.createElement('canvas');
-              const art=document.createElement('div');
-              art.className='cwsp-studio-art';
-              const hits=document.createElement('div');
-              hits.className='cwsp-photo-hits';
-              const caption=document.createElement('span');
-              caption.textContent=pageName(index,state.pages);
-              art.append(canvas,hits);
-              side.append(art,caption);
-              spreadPages.set(index,{canvas,hits});
-            }
+            const canvas = document.createElement('canvas');
+            const art=document.createElement('div');
+            art.className='cwsp-studio-art';
+            const hits=document.createElement('div');
+            hits.className='cwsp-photo-hits';
+            const caption=document.createElement('span');
+            caption.textContent=pageName(index,state.pages);
+            art.append(canvas,hits);
+            side.append(art,caption);
+            spreadPages.set(index,{canvas,hits});
             row.append(side);
           }
           container.append(row);
@@ -643,22 +639,17 @@
     function flip(animate = true) {
       const last = saved.pages / 2 + 2;
       const cover = state.flip === 0 || state.flip === last;
-      const start = state.flip === 0 ? 0 : state.flip === last ? saved.pages+1 : state.flip === 1 ? null : (state.flip-1)*2;
-      const end = cover || start === saved.pages ? null : start === null ? 1 : start+1;
+      const start = state.flip === 0 ? 0 : state.flip === last ? saved.pages+1 : state.flip === 1 ? 'front-inside' : (state.flip-1)*2;
+      const end = cover ? null : start === saved.pages ? 'back-inside' : start === 'front-inside' ? 1 : start+1;
       $('flip-other').hidden = cover;
       const spread = $('spread');
       spread.toggleAttribute('data-open-spread', !cover);
       $('flip-left').parentElement.dataset.bindingSide = state.flip === last ? 'right' : 'left';
-      function drawSide(canvas, index) {
-        if (index !== null) return small(canvas, saved, index, 681);
-        small(canvas, saved, 0, 681);
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#faf9f6';
-        ctx.fillRect(0,0,canvas.width,canvas.height);
-      }
-      drawSide($('flip-left'), start);
-      if (!cover) drawSide($('flip-right'), end);
-      $('flip-label').textContent = start !== null && end !== null ? `Pages ${start}–${end}` : pageName(start ?? end, saved.pages);
+      small($('flip-left'), saved, start, 681);
+      if (!cover) small($('flip-right'), saved, end, 681);
+      $('flip-label').textContent = start === 'front-inside' ? 'Inside front cover · Page 1'
+        : end === 'back-inside' ? `Page ${start} · Inside back cover`
+        : end !== null ? `Pages ${start}–${end}` : pageName(start,saved.pages);
       $('flip-prev').disabled = working || state.flip === 0;
       $('flip-next').disabled = working || state.flip === last;
       $('flip-left').dataset.pageIndex = start ?? '';
@@ -680,7 +671,7 @@
       const open = [];
       const canvas = document.createElement('canvas');
       try {
-        for (const slot of saved.assignments[index]) {
+        for (const slot of saved.assignments[index] || []) {
           const photo = saved.photos[slot];
           if (!photo.printSource) {
             photos[slot] = photo;
@@ -699,19 +690,21 @@
       }
     }
 
-    async function printAll(onPage, quality = .93) {
-      const jpgs = [];
-      for (let i = 0; i < saved.pages + 2; i++) {
-        const jpg = await fullPage(i, quality);
-        jpgs.push(jpg);
-        if (onPage) await onPage(i, jpg);
-        else {
-          progress((i + 1) / (saved.pages + 2) * 100, true);
-          status(`Preparing print pages · ${i + 1} of ${saved.pages + 2}`, true);
+    async function printAll(onPage, quality = .93, imposed = false) {
+      const order = readingOrder(saved.pages);
+      const artwork = new Map();
+      for (const [position,index] of order.entries()) {
+        const jpg = await fullPage(index, quality);
+        artwork.set(index,jpg);
+        if (onPage && typeof index === 'number') await onPage(index,jpg);
+        if (!onPage) {
+          progress((position + 1) / order.length * 100, true);
+          status(`Preparing print pages · ${position + 1} of ${order.length}`, true);
         }
         await yieldFrame();
       }
-      return pdf(jpgs, ...saved.dimensions);
+      return imposed ? imposedPDF(artwork,saved.pages,...saved.dimensions) :
+        pdf([...artwork.values()], ...saved.dimensions);
     }
 
     function openPreview(useSamples = false) {
@@ -738,7 +731,7 @@
       $('original').closest('label').hidden = Boolean(saved.isSample);
       $('downloads').hidden = Boolean(saved.isSample);
       $('downloads').open = false;
-      $('jpg-page').replaceChildren(...Array.from({length:saved.pages + 2}, (_, index) => new Option(pageName(index,saved.pages), index)));
+      $('jpg-page').replaceChildren(...readingOrder(saved.pages).map(index => new Option(pageName(index,saved.pages), index)));
       $('jpg-page').value = 0;
       const empty = saved.assignments.slice(1, -1).filter((slots) => slots.length === 0).length;
       const low = saved.photos.filter((photo) => Math.min(photo.width, photo.height) < Math.min(...saved.dimensions) * 220).length;
@@ -794,10 +787,10 @@
         let print = await printAll(async (i, jpg) => {
           await put(filePage(i, saved.pages), jpg);
           tick();
-        });
+        },.93,true);
         for (const quality of [.83, .68, .50, .35]) {
           if (print.size < 48 * 1024 * 1024) break;
-          print = await printAll(null, quality);
+          print = await printAll(null, quality,true);
         }
         await put('print.pdf', print);
       }
@@ -1054,7 +1047,8 @@
       if (Math.abs(distance) > 45 && Math.abs(distance) > Math.abs(event.clientY-y)) turnPage(distance < 0 ? 1 : -1);
     });
     $('jpg').addEventListener('click', () => run(async () => {
-      const index = Number($('jpg-page').value);
+      const value = $('jpg-page').value;
+      const index = value in insideNames ? value : Number(value);
       download(await fullPage(index), filePage(index,saved.pages));
       status(pageName(index,saved.pages) + ' downloaded.', true);
     }, true));
@@ -1067,6 +1061,27 @@
       cachedPDF ??= await printAll();
       download(cachedPDF, 'cartwala-spiral-photo-book.pdf');
       status('Print PDF downloaded.', true);
+    }, true));
+    $('sheet-pdf').addEventListener('click', () => run(async () => {
+      download(await printAll(null,.93,true), 'cartwala-spiral-13x19-duplex.pdf');
+      status('13 × 19 duplex print PDF downloaded.', true);
+    }, true));
+    $('print-zip').addEventListener('click', () => run(async () => {
+      const imposed = await printAll(null,.93,true);
+      const instructions = new Blob(['13 × 19 inches. Actual Size (100%). Duplex, flip on long edge.\n',
+        'Print COVER STOCK and INNER STOCK as separate jobs. Test front/back registration.\n',
+        'Cut on the marks. Keep sheet 1 on top. Gather cut stacks left to right, then top to bottom.\n',
+        'Gather P slots in number order. C1 is the front cover and C2 is the back cover.\n']);
+      download(await zipFiles([{name:'13x19-duplex.pdf',blob:imposed},{name:'READ-ME.txt',blob:instructions}]),
+        'cartwala-spiral-print.zip');
+      status('Print ZIP downloaded.', true);
+    }, true));
+    $('originals-zip').addEventListener('click', () => run(async () => {
+      const photos = saved.photos.map(({file},i)=>({
+        name:`${pad(i+1)}-${file.name.replace(/[\/\\<>:"|?*]/g,'_')}`,blob:file
+      }));
+      download(await zipFiles(photos,done=>progress(done/photos.length*100,true)),'cartwala-spiral-original-photos.zip');
+      status('Original photos ZIP downloaded.', true);
     }, true));
     $('cart').addEventListener('click', () => run(addToCart, true));
     $('photos-per-page').dataset.previous = $('photos-per-page').value;

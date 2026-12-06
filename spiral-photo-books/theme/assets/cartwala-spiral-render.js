@@ -148,25 +148,58 @@
     drawPhoto(ctx,photo,[0,0,width,height],0,null,0);
   }
 
+  function themedPaper(ctx, width, height, design, enabled, decorations, insideCover, mirrored) {
+    ctx.fillStyle = '#fbfaf8';
+    ctx.fillRect(0, 0, width, height);
+    if (!enabled) return;
+    const unit = Math.min(width,height);
+    ctx.fillStyle = design.paper;
+    ctx.globalAlpha = insideCover ? .82 : .60;
+    ctx.fillRect(0,0,width,height);
+    if (!decorations) { ctx.globalAlpha = 1; return; }
+    ctx.save();
+    ctx.translate(mirrored ? width : 0,0);
+    if (mirrored) ctx.scale(-1,1);
+    ctx.globalAlpha = insideCover ? .12 : .075;
+    ctx.strokeStyle = design.ink;
+    ctx.lineWidth = unit * .003;
+    ctx.strokeRect(width*.057,height*.053,width*.886,height*.894);
+    for (let i=0; i<18; i++) {
+      const x = i%2 ? .105+(i*37%81)/100 : .10+(i*31%81)/100;
+      const y = i%2 ? .84+(i*13%10)/100 : .065+(i*17%10)/100;
+      motif(ctx,design.motif,width*x,height*y,unit*(.012+i%4*.003),design.ink,i+design.layout);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   function draw(canvas, width, height, book, index) {
     const {design, photos, text} = book;
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d', {alpha: false});
     const unit = Math.min(width, height);
+    if (index === 'front-inside' || index === 'back-inside') {
+      themedPaper(ctx,width,height,design,book.background!==false,book.decorations!==false,true,index==='front-inside');
+      return;
+    }
     const {start,cw,front,back,collage,areas} = geometry(width,height,book,index);
     const ch=height, layout=design.layout;
-    ctx.fillStyle = collage || book.background === false ? '#fbfaf8' : design.paper;
-    ctx.fillRect(0, 0, width, height);
+    if (front || back) {
+      ctx.fillStyle = book.background === false ? '#fbfaf8' : design.paper;
+      ctx.fillRect(0,0,width,height);
+    } else {
+      themedPaper(ctx,width,height,design,book.background!==false,book.decorations!==false,false,index%2===0);
+    }
     ctx.translate(start, 0);
     ctx.strokeStyle = design.ink;
     ctx.lineWidth = unit * .004;
-    ctx.globalAlpha = .5;
+    ctx.globalAlpha = front || back ? .5 : .18;
     if (book.decorations !== false && [0, 2, 6, 9].includes(layout)) ctx.strokeRect(cw*.04, ch*.034, cw*.92, ch*.932);
     if (book.decorations !== false && layout === 6) ctx.strokeRect(cw*.055, ch*.047, cw*.89, ch*.906);
     if (book.background !== false && [1, 3, 8].includes(layout)) {
       ctx.fillStyle = design.ink;
-      ctx.globalAlpha = .12;
+      ctx.globalAlpha = front || back ? .12 : .045;
       ctx.fillRect(0, ch*(layout === 8 ? .05 : .72), cw, ch*.15);
     }
     ctx.globalAlpha = .25;
@@ -181,7 +214,9 @@
         ctx.fillStyle='#fff9f0';
         ctx.fillRect(x-start-unit*.016,y-unit*.016,w+unit*.032,h+unit*.032);
       }
-      drawPhoto(ctx,photos?.[row],[x-start,y,w,h],collage ? 0 : layout,design,index+i);
+      if (row !== undefined || front || back) {
+        drawPhoto(ctx,photos?.[row],[x-start,y,w,h],collage ? 0 : layout,design,index+i);
+      }
     }
     if (front) {
       ctx.save();
