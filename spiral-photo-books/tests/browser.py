@@ -119,6 +119,26 @@ with sync_playwright() as p:
         }''')
         loc('product-back').click()
         loc('filters').get_by_role('button',name='Travel',exact=True).click()
+        assert page.evaluate("""() => {
+          const {draw} = CartwalaSpiralRender;
+          const signatures = new Set();
+          for (const design of CartwalaSpiralDesigns.filter((_,i)=>i%10===0)) {
+            const canvas = document.createElement('canvas');
+            const book = {design,pages:10,dimensions:[6,4],assignments:[],photos:[]};
+            for (const face of ['front-inside','back-inside',2]) {
+              draw(canvas,600,400,book,face);
+              const ctx = canvas.getContext('2d');
+              const region = ctx.getImageData(160,93,280,170).data;
+              const colors = new Set();
+              for (let pixel=0; pixel<region.length; pixel+=4) {
+                colors.add(region.slice(pixel,pixel+3).join(','));
+              }
+              if (colors.size < 40) return false;
+              signatures.add(canvas.toDataURL());
+            }
+          }
+          return signatures.size === 24;
+        }""")
         loc('designs').get_by_role('button',name='Weekend Away').click()
         for o,n,s in itertools.product(['Portrait','Landscape'],[10,20,30,40],['4×6','6×9','8×12']):
             loc('orientation').select_option(o)
@@ -214,6 +234,13 @@ with sync_playwright() as p:
         with page.expect_download() as inside:
             loc('jpg').click()
         assert inside.value.suggested_filename == 'front-inside-cover.jpg'
+        inside_jpg = Path(inside.value.path()).read_bytes()
+        loc('jpg-page').select_option('back-inside')
+        with page.expect_download() as inside_back:
+            loc('jpg').click()
+        assert inside_back.value.suggested_filename == 'back-inside-cover.jpg'
+        inside_back_jpg = Path(inside_back.value.path()).read_bytes()
+        assert inside_back_jpg != inside_jpg
 
         loc('jpg-page').select_option('2')
         with page.expect_download() as download:
@@ -242,6 +269,8 @@ with sync_playwright() as p:
         assert 'INNER STOCK' in sheets.pages[-1].extract_text()
         cover_image=reader.pages[0]['/Resources']['/XObject']['/Img'].get_object()
         assert cover_image.get_data()==cover_jpg
+        assert reader.pages[1]['/Resources']['/XObject']['/Img'].get_data()==inside_jpg
+        assert reader.pages[-2]['/Resources']['/XObject']['/Img'].get_data()==inside_back_jpg
         assert all((float(x.mediabox.width),float(x.mediabox.height))==(size[0]/300*72,size[1]/300*72) for x in reader.pages)
         for pdf_page in reader.pages:
             image=pdf_page['/Resources']['/XObject']['/Img'].get_object()
