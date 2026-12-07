@@ -6,6 +6,11 @@ import { type EntryContext } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
 
+// The access logger records the status. Router errors can contain the request URL.
+export function handleError() {
+  // Do not pass request-derived exceptions to the default console error logger.
+}
+
 export const streamTimeout = 5000;
 
 export default async function handleRequest(
@@ -46,9 +51,8 @@ export default async function handleRequest(
         onShellError(error) {
           reject(error);
         },
-        onError(error) {
+        onError() {
           responseStatusCode = 500;
-          console.error(error);
         },
       }
     );
