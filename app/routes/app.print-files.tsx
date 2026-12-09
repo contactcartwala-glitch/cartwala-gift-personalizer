@@ -1,3 +1,4 @@
+import { spiralExportsEnabled } from "../lib/spiral-export-enabled.server";
 /* eslint-disable @typescript-eslint/no-explicit-any, no-empty -- Shopify GraphQL and ag-psd payloads are runtime-normalized below. */
 import { useMemo, useState } from "react";
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
@@ -97,7 +98,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       loadError = "The app has not been granted read_orders. Deploy the Shopify app configuration, then reopen the app and approve the updated permissions.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix lightingGift: inCollection(id: "gid://shopify/Collection/509005627577") metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
+ query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name cancelledAt createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity currentQuantity customAttributes { key value } product { id title templateSuffix lightingGift: inCollection(id: "gid://shopify/Collection/509005627577") metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -107,6 +108,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
   const items: PrintItem[] = [];
   const cartwalaPhotoPrintEnabled = session.shop === CARTWALA_SHOP;
+  const spiralOrders = new Map<string, {order:string;line:string;name:string}>();
   const signatureOrders: Array<{ orderName: string; createdAt: string; financialStatus: string;
     productTitle: string; designId: string; quantity: number }> = [];
   for (const order of payload?.data?.orders?.nodes || [])
@@ -114,6 +116,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const attributes: Attribute[] = Array.isArray(line.customAttributes)
         ? line.customAttributes
         : [];
+      const books = attributes.filter(a => a.key === "_SpiralBook");
+      if (cartwalaPhotoPrintEnabled && spiralExportsEnabled() &&
+          !order.cancelledAt && line.currentQuantity > 0 && line.product?.id === "gid://shopify/Product/15688706523321" &&
+          books.length === 1 && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(books[0].value))
+        spiralOrders.set(line.id, {order:order.id,line:line.id,name:order.name});
       const signatureId = attributes.find((a) => a.key === DESIGN_ATTRIBUTE)?.value;
       if (signatureId) signatureOrders.push({ orderName: order.name, createdAt: order.createdAt,
         financialStatus: order.displayFinancialStatus || "UNKNOWN", productTitle: line.title || line.name,
@@ -182,7 +189,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     sourceUrls: design.sourceUrls as string[],
     shirtSizes: design.shirtSizes as string[],
   }]));
-  return { items, signatureOrders: uniqueSignatureOrders, designs, loadError,
+  return { items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, loadError,
     signatureJpgEnabled: session.shop === "0k9icg-ns.myshopify.com" };
 };
 // Shopify file properties can be serialized [thumbnail, original] pairs.
@@ -831,7 +838,7 @@ async function downloadPsd(item: PrintItem) {
   );
 }
 export default function PrintFilesPage() {
-  const { items, signatureOrders, designs, loadError, signatureJpgEnabled } = useLoaderData<typeof loader>();
+  const { items, spiralOrders, signatureOrders, designs, loadError, signatureJpgEnabled } = useLoaderData<typeof loader>();
   const [working, setWorking] = useState("");
   const [albumProgress, setAlbumProgress] = useState("");
   const [exportError, setExportError] = useState("");
@@ -895,6 +902,17 @@ export default function PrintFilesPage() {
     <s-page heading="Print Files">
       {exportError && <s-section heading="Print file export failed"><s-paragraph>{exportError}</s-paragraph></s-section>}
       {working && albumProgress && <s-section heading="Preparing print files"><s-paragraph>{albumProgress}</s-paragraph></s-section>}
+      {spiralOrders.map(row => <section key={row.line}><h3>{row.name} · Spiral Photo Book</h3>
+        {Object.entries({pdf:"13 × 19 PDF",print:"Print ZIP",originals:"Original Photos ZIP"}).map(([format,label]) =>
+          <button key={format} onClick={async () => {
+            try {
+              const res=await fetch("/app/spiral-export",{method:"POST",body:new URLSearchParams({...row,format})});
+              if (!res.ok || res.headers.get("content-type") !== (format==="pdf"?"application/pdf":"application/zip")) throw Error();
+              const url=URL.createObjectURL(await res.blob());
+              const a=document.createElement("a"); a.href=url; a.download=row.name+"-"+format+(format==="pdf"?".pdf":".zip"); a.click();
+              setTimeout(()=>URL.revokeObjectURL(url),60000);
+            } catch { window.alert("The Spiral file could not be downloaded."); }
+          }}>{label}</button>)}</section>)}
       {loadError && <s-section heading="Print Files needs attention"><s-paragraph>{loadError}</s-paragraph></s-section>}
       <s-section heading="Signature Day T-shirts">
         {signatureOrders.length === 0 ? <s-paragraph>No Signature Day orders yet.</s-paragraph> :

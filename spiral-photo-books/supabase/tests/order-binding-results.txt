@@ -1,0 +1,27 @@
+PASS anon direct table access denied, both RPCs denied
+PASS authenticated direct table access denied, both RPCs denied
+PASS service_role direct table access denied
+PASS unbound denied
+PASS wrong creator denied
+PASS invalid digest denied
+PASS creator finalization
+PASS identical finalize retry
+PASS cart replacement denied
+PASS wrong manifest denied
+PASS wrong cart denied
+PASS wrong shop denied
+PASS wrong product denied
+PASS wrong variant denied
+PASS wrong line identifier denied
+PASS first same-order redemption
+PASS same-line retry
+PASS different order denied
+PASS different line denied
+PASS second finalized book
+PASS line already bound to other book denied
+PASS expired creator cannot finalize again
+PASS order predating finalization denied
+PASS future order denied
+PASS checkout six days after finalization accepted at first staff lookup 25 days after order
+PASS same order and line re-download 25 days after checkout
+PASS re-download from another line denied
