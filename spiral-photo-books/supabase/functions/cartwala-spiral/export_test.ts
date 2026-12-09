@@ -25,7 +25,16 @@ Deno.test("private export proof, sealed manifest and three scoped responses", as
     assert(files.some(name=>uri.endsWith("/"+book+"/"+name)));
     return new Response(uri.endsWith("/print.pdf") ? (legacy?"%PDF-1.4 /MediaBox [0 0 288 432]":pdf) : "fixture");
   };
+  const flag = "CARTWALA_SPIRAL_EXPORT_ENABLED";
+  const previousFlag = Deno.env.get(flag);
   try {
+    for (const value of [undefined, "0", "true"]) {
+      if (value === undefined) Deno.env.delete(flag);
+      else Deno.env.set(flag, value);
+      assert.equal((await send()).status, 404);
+      assert.equal(reads, 0);
+    }
+    Deno.env.set(flag, "1");
     assert.equal((await send(proof,generateKeyPairSync("ed25519").privateKey)).status,403);
     assert.equal((await send({...proof,shop:"another.myshopify.com"})).status,403);
     assert.equal((await send({...proof,exp:0})).status,403);
@@ -48,5 +57,9 @@ Deno.test("private export proof, sealed manifest and three scoped responses", as
       }
       assert.deepEqual(entries,format==="originals"?["book-01/001-photo.png","book-01/002-photo.png"]:["READ-ME.txt","book-01/book.json","book-01/13x19-duplex.pdf"]);
     }
-  }finally{globalThis.fetch=saved;Deno.env.delete("CARTWALA_SPIRAL_EXPORT_PUBLIC_KEY")}
+  } finally {
+    if (previousFlag === undefined) Deno.env.delete(flag);
+    else Deno.env.set(flag, previousFlag);
+    globalThis.fetch=saved; Deno.env.delete("CARTWALA_SPIRAL_EXPORT_PUBLIC_KEY");
+  }
 });

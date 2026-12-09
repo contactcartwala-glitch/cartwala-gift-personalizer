@@ -247,6 +247,7 @@ async function signingCheck(request: Request) {
 
 export async function staffExport(request: Request) {
   const deny = (status: number) => new Response(null, {status, headers: {"Cache-Control":"no-store"}});
+  if (Deno.env.get("CARTWALA_SPIRAL_EXPORT_ENABLED") !== "1") return deny(404);
   const bytes = await verifiedBody(request);
   if (bytes instanceof Response) return bytes;
   let p: {aud:string; shop:string; exp:number; book:string; order:string; line:string; format:string;cartDigest:string;product:string;variant:string;orderedAt:string};
