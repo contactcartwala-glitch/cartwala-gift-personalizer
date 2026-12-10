@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-empty -- Shopify GraphQL and ag-psd payloads are runtime-normalized below. */
 import { useMemo, useState } from "react";
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import { useLoaderData, useSearchParams } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
@@ -76,6 +76,8 @@ const orderLookupMessage = (error: unknown) => {
 };
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
+  const orderNumber = new URL(request.url).searchParams.get("order")?.trim() || "";
+  const orderQuery = /^#?\d+$/.test(orderNumber) ? `name:#${orderNumber.replace(/^#/, "")}` : null;
   let loadError: string | null = null;
   let payload: any = null;
   try {
@@ -87,9 +89,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       .map((scope: { handle: string }) => scope.handle);
     if (!granted.includes("read_orders") && !granted.includes("write_orders")) {
       loadError = "The app has not been granted read_orders. Deploy the Shopify app configuration, then reopen the app and approve the updated permissions.";
+    } else if (orderNumber && !orderQuery) {
+      loadError = "Enter a Shopify order number, such as #1042.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
+ query CartwalaPrintOrders($query: String) { orders(first: 50, query: $query, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`, { variables: { query: orderQuery } });
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -167,7 +171,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";
   }
-  return { items, signatureOrders: uniqueSignatureOrders, designs, originals, loadError };
+  return { items, signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
 };
 // Shopify file properties can be serialized [thumbnail, original] pairs.
 // Preserve other JSON properties (especially the saved layer layout).
@@ -724,7 +728,8 @@ async function downloadPsd(item: PrintItem) {
   );
 }
 export default function PrintFilesPage() {
-  const { items, signatureOrders, designs, originals, loadError } = useLoaderData<typeof loader>();
+  const { items, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [working, setWorking] = useState("");
   const [albumProgress, setAlbumProgress] = useState("");
   const grouped = useMemo(() => {
@@ -786,6 +791,25 @@ export default function PrintFilesPage() {
   };
   return (
     <s-page heading="Print Files">
+      <s-section heading="Find an order">
+        <form key={orderNumber} onSubmit={(event) => {
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get("order") || "").trim();
+          const next = new URLSearchParams(searchParams);
+          next.delete("order");
+          if (value) next.set("order", value);
+          setSearchParams(next);
+        }}>
+          <label htmlFor="print-order-number">Shopify order number</label>{" "}
+          <input id="print-order-number" name="order" placeholder="#1042" defaultValue={orderNumber} />
+          {" "}<button type="submit">Find print files</button>
+          {orderNumber && <>{" "}<button type="button" onClick={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete("order");
+            setSearchParams(next);
+          }}>Show recent orders</button></>}
+        </form>
+      </s-section>
       {loadError && <s-section heading="Print Files needs attention"><s-paragraph>{loadError}</s-paragraph></s-section>}
       <s-section heading="Signature Day T-shirts">
         {signatureOrders.length === 0 ? <s-paragraph>No Signature Day orders yet.</s-paragraph> :
@@ -821,8 +845,9 @@ export default function PrintFilesPage() {
       {grouped.length === 0 ? (
         <s-section heading="No personalised orders yet">
           <s-paragraph>
-            Place a personalised test order after this feature is deployed. It
-            will appear here automatically.
+            {orderNumber
+              ? "No personalised print items were found for this order in the orders Shopify makes available to this app."
+              : "Personalised orders appear here once their print details are saved."}
           </s-paragraph>
         </s-section>
       ) : (
