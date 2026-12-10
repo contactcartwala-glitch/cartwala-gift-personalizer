@@ -143,6 +143,14 @@ async function auditPage(page,url,{browserName,viewport,label="crawl",deep=false
       window.scrollTo(startX,startY);
       const brokenImages=[...document.images].filter(img=>visible(img)&&img.complete&&img.currentSrc&&img.naturalWidth===0)
         .slice(0,8).map(img=>img.currentSrc);
+      const blankProductCards=[...document.querySelectorAll("[data-product-card] .product-card__media > a")]
+        .filter(link=>{
+          const rect=link.getBoundingClientRect();
+          if(!visible(link)||rect.bottom<=0||rect.top>=vh) return false;
+          const pictures=[...link.querySelectorAll("img")].filter(visible);
+          return pictures.every(img=>img.complete&&img.naturalWidth===0);
+        })
+        .slice(0,8).map(link=>link.getAttribute("href"));
       const unnamedButtons=[...document.querySelectorAll("button,[role=button]")]
         .filter(visible)
         .filter(el=>!(el.getAttribute("aria-label")||el.getAttribute("title")||el.textContent?.trim()))
@@ -185,6 +193,7 @@ async function auditPage(page,url,{browserName,viewport,label="crawl",deep=false
         horizontalOverflow,
         horizontalScrollX,
         brokenImages,
+        blankProductCards,
         unnamedButtons,
         smallTargets,
         isProduct,
@@ -200,6 +209,7 @@ async function auditPage(page,url,{browserName,viewport,label="crawl",deep=false
     if(metrics.horizontalOverflow>6&&metrics.horizontalScrollX>4)issues.push({severity:"critical",code:"horizontal-overflow",message:`Page can scroll ${Math.round(metrics.horizontalScrollX)}px sideways (${Math.round(metrics.horizontalOverflow)}px raw overflow)`});
     // Clipped-only overflow is not user-scrollable, so it is kept out of UX warning counts.
     if(metrics.brokenImages.length)issues.push({severity:"critical",code:"broken-images",message:`${metrics.brokenImages.length} visible broken image(s)`,examples:metrics.brokenImages});
+    if(metrics.blankProductCards.length)issues.push({severity:"critical",code:"blank-product-card",message:`${metrics.blankProductCards.length} product card(s) in view have no visible photo`,examples:metrics.blankProductCards});
     if(metrics.unnamedButtons.length)issues.push({severity:"warning",code:"unnamed-buttons",message:`${metrics.unnamedButtons.length} visible button(s) have no accessible name`,examples:metrics.unnamedButtons});
     if(metrics.smallTargets.length)issues.push({severity:"warning",code:"small-tap-targets",message:`${metrics.smallTargets.length} small tap target(s) under 38px found`,examples:metrics.smallTargets});
     if(metrics.isProduct&&!metrics.stickyVisible)issues.push({severity:"critical",code:"sticky-atc-missing",message:"Sticky Add to Cart is not visible on this product page"});
