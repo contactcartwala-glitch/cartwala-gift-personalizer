@@ -645,7 +645,9 @@ async function buildPrint(item: PrintItem, keepLayers = true) {
     const reference = await loadImage(attributes["_Personalised Preview"]);
     design.r = `${reference.naturalWidth}:${reference.naturalHeight}`;
   }
-  const { width, height } = orderedPrintSize(attributes) || documentSize(design.r, item.productTitle),
+  const { width, height } = /\bmouse[\s-]*pads?\b/i.test(item.productTitle)
+    ? { width: 2700, height: 2250 }
+    : orderedPrintSize(attributes) || documentSize(design.r, item.productTitle),
     composite = makeCanvas(width, height),
     ctx = composite.getContext("2d");
   if (!ctx) throw new Error("Print canvas is unavailable.");
