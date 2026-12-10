@@ -46,7 +46,7 @@
     templates = templates.map(item => item.url.startsWith(`https://cartwala-gift-personalizer.fly.dev/api/frame-mockup/${item.id}`) && repairedDefaults.has(item.id) ? repairedDefaults.get(item.id) : item);
     if (!templates.length) return;
     const style = document.createElement('style');
-    style.textContent = '.cw-frame-card-scene{position:absolute;inset:0;display:block;overflow:hidden;pointer-events:none}.cw-frame-card-scene img{position:absolute!important;display:block!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;transition:none!important}.cw-frame-card-scene .cw-frame-card-art{object-fit:cover!important}.cw-frame-card-scene .cw-frame-card-overlay{object-fit:fill!important}';
+    style.textContent = '.cw-frame-card-scene{position:absolute;inset:0;z-index:1;display:block;overflow:hidden;pointer-events:none;background:var(--cw-frame-card-background,#eee)}.cw-frame-card-scene img{position:absolute!important;display:block!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;transition:none!important}.cw-frame-card-scene .cw-frame-card-art{object-fit:cover!important}.cw-frame-card-scene .cw-frame-card-overlay{object-fit:fill!important}';
     document.head.appendChild(style);
     const mount = () => {
       const links = [...document.querySelectorAll('#MainContent .product-card__media > a[href*="/products/"]')];
@@ -76,8 +76,12 @@
         const overlay = document.createElement('img'); overlay.className = 'cw-frame-card-overlay'; overlay.alt = ''; overlay.loading = 'lazy'; overlay.draggable = false;
         Object.assign(overlay.style, layout.overlay);
         let loaded = 0;
-        const ready = () => { if (++loaded === 2) { original.style.visibility = 'hidden'; scene.style.visibility = 'visible'; } };
-        const failed = () => { scene.remove(); original.style.visibility = ''; };
+        // Keep the Shopify thumbnail underneath so it still paints if the
+        // browser cannot render the enhanced mockup.
+        const ready = () => {
+          if (++loaded === 2) scene.style.visibility = 'visible';
+        };
+        const failed = () => scene.remove();
         art.onload = overlay.onload = ready; art.onerror = overlay.onerror = failed;
         scene.append(artworkLayer, overlay); link.style.position = 'relative'; link.appendChild(scene);
         art.src = record.artwork; overlay.src = mockup.url;
