@@ -7,6 +7,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { orderedPrintSize } from "../lib/print-dimensions";
+import { loadPrintFonts } from "../lib/print-fonts.client";
 import { printPngWithDpi } from "../lib/png-print-density.client";
 import { DESIGN_ATTRIBUTE } from "../lib/signature-day.server";
 import { buildSignatureDayPrintPdf } from "../lib/signature-day-print-pdf.client";
@@ -98,7 +99,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       loadError = "The app has not been granted read_orders. Deploy the Shopify app configuration, then reopen the app and approve the updated permissions.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name cancelledAt createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity currentQuantity customAttributes { key value } product { id title templateSuffix lightingGift: inCollection(id: "gid://shopify/Collection/509005627577") metafield(namespace: "$app", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
+ query CartwalaPrintOrders($after: String) { orders(first: 50, after: $after, reverse: true, sortKey: CREATED_AT) { nodes { id name cancelledAt createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity currentQuantity customAttributes { key value } product { id title templateSuffix lightingGift: inCollection(id: "gid://shopify/Collection/509005627577") metafield(namespace: "$app", key: "personalizer_config") { jsonValue } cartwalaConfig: metafield(namespace: "cartwala_personalizer", key: "personalizer_config") { jsonValue } giftConfig: metafield(namespace: "cartwala_personalizer", key: "gift_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`);
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -154,7 +155,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           "Personalised product",
         quantity: line.quantity || 1,
         attributes,
-        config: line.product?.metafield?.jsonValue || null,
+        config: line.product?.cartwalaConfig?.jsonValue || line.product?.metafield?.jsonValue || null,
         giftConfig: line.product?.giftConfig?.jsonValue,
         lightingGift: session.shop === CARTWALA_SHOP && line.product?.lightingGift === true,
         ...(isPhotoPrint ? { cartwalaPhotoPrint: true } : {}),
@@ -638,6 +639,7 @@ function exactTextLayer(t: TextDesign, width: number, height: number) {
 }
 async function buildPrint(item: PrintItem, keepLayers = true) {
   const { design, exact, attributes } = getDesign(item);
+  await loadPrintFonts(design.fonts?.length ? { customFonts: design.fonts } : item.config, design.t.map(text => text.f));
   const missing = missingPhotos(design, attributes);
   if (missing.length || !hasPrintContent(design))
     throw new Error(`Original photos are missing${missing.length ? `: ${missing.map((photo) => photo.l).join(", ")}` : ""}. A complete print file cannot be generated.`);
