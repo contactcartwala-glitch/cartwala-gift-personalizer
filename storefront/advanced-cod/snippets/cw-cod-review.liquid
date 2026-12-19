@@ -1,0 +1,71 @@
+{% doc %}
+  Renders Full payment and Advance COD choices in the storefront checkout popup.
+  @param {boolean} [auto_install] - Indicates the store's automatic COD installation.
+  @example
+  {% render 'cw-cod-review' %}
+{% enddoc %}
+{% if shop.metafields.cartwala_cod.public_settings.value.enabled %}
+  {{ 'cw-cod-review.css' | asset_url | stylesheet_tag }}
+  <dialog data-cw-cod-review data-theme-id="{{ theme.id }}" data-public-config="{{ shop.metafields.cartwala_cod.public_settings.value | json | escape }}" aria-labelledby="cw-cod-review-title" aria-describedby="cw-cod-review-notice">
+    <button type="button" class="cw-cod-close" data-cod-close aria-label="Close payment choices">×</button>
+    <h2 id="cw-cod-review-title">Checkout</h2>
+    <p class="cw-cod-note" id="cw-cod-review-notice">No payment is taken until you choose to pay in secure checkout.</p>
+    <form>
+      <div class="cw-cod-columns">
+      <section class="cw-cod-summary">
+      <h3>Order summary</h3>
+      <ul data-cod-items class="cw-cod-items"></ul>
+      <dl><div><dt>Product amount</dt><dd data-cod-full></dd></div></dl>
+      <span data-cod-discount hidden></span>
+      <fieldset>
+        <legend class="visually-hidden">Checkout</legend>
+        <label class="cw-cod-option"><input type="radio" name="cw_cod_choice" value="prepaid" checked><span><strong>Full payment <span data-cod-full></span></strong><span>Pay online. No extra COD charge.</span></span></label>
+        <label class="cw-cod-option"><input type="radio" name="cw_cod_choice" value="cod"><span><strong>Advance COD</strong><span>Advantage of COD: Pay only the advance and applicable COD fee online, then pay the remaining product amount on delivery.</span></span></label>
+      </fieldset>
+      <div class="cw-cod-discount" data-cod-discount-box hidden>
+        <label for="cw-cod-code">Discount code</label>
+        <div><input id="cw-cod-code" data-cod-code type="text" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="button" data-cod-apply>Apply</button></div>
+      </div>
+      <div data-cod-amounts hidden>
+        <dl data-cod-breakdown hidden>
+          <div><dt>Product amount</dt><dd data-cod-full></dd></div>
+          <div><dt>Advance (<span data-cod-percent></span>)</dt><dd data-cod-advance></dd></div>
+          <div><dt>Extra COD charge</dt><dd data-cod-fee></dd></div>
+          <div class="cw-cod-pay-now"><dt>Pay now</dt><dd data-cod-now></dd></div>
+          <div><dt>Pay on delivery</dt><dd data-cod-balance></dd></div>
+          <div><dt>Total including COD charge</dt><dd data-cod-total></dd></div>
+        </dl>
+        <p class="cw-cod-note">Your delivery address is collected at Shopify checkout. The remaining COD balance is payable on delivery.</p>
+      </div>
+      </section>
+      </div>
+      <p class="cw-cod-note" role="status" aria-live="polite"></p>
+      <button type="button" data-cod-retry-config hidden>Try Advance COD again</button>
+      <button type="button" data-cod-recheck hidden>Try again</button>
+      <button type="submit" data-cod-next disabled>Continue to checkout</button>
+      <a data-cod-shopping href="{{ routes.all_products_collection_url }}" hidden>Continue shopping</a>
+    </form>
+    <script type="application/json">{"retry_config":"Try Advance COD again","config_unavailable":"Advance COD is taking longer than usual. Try again, or choose Full payment.","config_wait":"Please wait a little before trying Advance COD again. Full payment is available.","loading":"Checking your cart…","review_notice":"Enter your contact and delivery details on the next secure checkout page.","unavailable":"Advance COD is unavailable for this cart. Continue with full payment.","not_connected":"Advance COD preview — payment not enabled","continue_prepaid":"Continue to checkout","continue_cod":"Continue to checkout","confirm_cod":"Continue to checkout","discount_checking":"Checking discount…","discount_applied":"Discount applied before calculating the advance.","discount_rejected":"This code is not available for Advance COD. You can try it in full payment checkout.","discount_apply_first":"Apply the discount code before continuing, or clear it.","opening":"Preparing secure checkout…","pending":"Payment has not completed. Continue only with the existing checkout.","completed":"Payment confirmed. The remaining balance is due on delivery.","review_required":"Could not confirm payment status. Try again before paying.","saved":"Secure checkout is ready. Continue to enter your contact and delivery details.","cart_changed":"Your cart changed. Close this window and review it before continuing.","completed_cart_pending":"Payment confirmed. Do not pay again. Cart cleanup could not finish; check this payment again before ordering these items.","restore":"An earlier Advance COD checkout exists. Check its payment before starting another."}</script>
+  </dialog>
+  <script src="{{ 'cw-cod-review.js' | asset_url }}" defer></script>
+{% endif %}
+
+{% stylesheet %}
+  [data-cw-cod-review] [data-cod-breakdown] .cw-cod-pay-now {
+    align-items: baseline;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid #edc09e;
+    border-radius: 8px;
+    background: #fff3e8;
+    color: #7a3000;
+    font-weight: 700;
+  }
+  [data-cw-cod-review] .cw-cod-pay-now [data-cod-now] {
+    font-size: 1.25em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+{% endstylesheet %}
+
