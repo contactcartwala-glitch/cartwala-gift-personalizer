@@ -235,7 +235,8 @@
     confirmed = false; retryNeeded = false; appliedDiscount = undefined; discountAmounts = undefined;
     if (discountInput) discountInput.value = '';
     const token = ++operation;
-    readRecovery();
+    try { readRecovery(); }
+    catch { loading = false; restoreOrigin(); await resume(); return; }
     configFailed = false;
     const cartRequest = readCart().then(value=>({value}),()=>({error:true}));
     try {
@@ -284,6 +285,7 @@
   window.addEventListener('click', event => {
     if (bypass || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const element = event.target.closest?.('[data-cw-place-order],button[name="checkout"],input[type="submit"][name="checkout"],a[href="/checkout"],a[href="/checkout/"]');
+    if (element?.hasAttribute?.('data-cw-direct-prepaid')) return;
     if (!element || dialog.contains(element) || element.disabled) return;
     const owner = element.form;
     if (!owner && element.tagName !== 'A') return;
@@ -297,6 +299,14 @@
   document.addEventListener('submit', event => {
     if (bypass || event.defaultPrevented || dialog.contains(event.target)) return;
     const el = event.submitter;
+    if (el?.hasAttribute?.('data-cw-direct-prepaid')) {
+      // The normal cart form and Spiral guard own this path. Never wait for COD.
+      let prior = !!(access || requestKey);
+      try { prior ||= !!sessionStorage.getItem(storageKey) || !!sessionStorage.getItem(storageKey + ':request'); }
+      catch { /* Storage is optional for native prepaid. */ }
+      if (completed || (prior && !window.confirm('An earlier COD checkout may still be open. If you paid or payment is pending, cancel and check your order first. Continue only if you have not paid.'))) event.preventDefault();
+      return;
+    }
     if (!el || (el.name !== 'checkout' && !el.hasAttribute('data-cw-place-order'))) return;
     event.preventDefault(); event.stopImmediatePropagation();
     return open({ element: el, form: event.target, submitter: el });
@@ -457,7 +467,7 @@
           if (element && !element.disabled && (element.form || element.tagName === 'A')) void open({element,form:element.form,submitter:element.form?element:null,href:element.href});
         }
       }
-    } catch { sessionStorage.removeItem(liveCheckoutKey); }
+    } catch { /* A privacy setting may prevent storage. Keep prepaid available. */ }
   }
 })();
 

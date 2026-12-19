@@ -23,7 +23,7 @@ async function scenario(initial, refreshed = initial, opts={}) {
   };
   const location = { hostname:"cartwala.in", origin: "https://cartwala.in", href: "https://cartwala.in/cart", assign: value => locations.push(value) };
 
-  const window = { HTMLDialogElement: function () {}, Shopify: { routes: { root: "/" }, theme:{id:188248228025,role:opts.main?"main":"unpublished"} }, location,
+  const window = { confirm:()=>false, HTMLDialogElement: function () {}, Shopify: { routes: { root: "/" }, theme:{id:188248228025,role:opts.main?"main":"unpublished"} }, location,
     addEventListener: (name, handler) => { events[name] = handler; } };
   const document = { createElement:()=>({append(){}}), querySelector: () => dialog, addEventListener: (name, handler) => { events[name] = handler; } };
   await vm.runInNewContext(source, { window, document, location, URL, Intl, AbortSignal, AbortController, setTimeout, clearTimeout, sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}, crypto:webcrypto, TextEncoder, Uint8Array, FormData:class { *[Symbol.iterator](){for(const f of fields)if(!f.disabled)yield [f.name,f.value];} },
@@ -190,3 +190,15 @@ await changed.events.form({preventDefault(){}});
 assert.equal(changed.calls.filter(c=>c.options.method==='POST').length,0);
 assert.equal(changed.values['[data-cod-now]'].textContent,'₹130.00');
 console.log('Fee changes require re-confirmation before a quote is created.');
+
+for(const nativeError of [429,503]){
+ const element={tagName:"BUTTON",name:"checkout",closest(){return this},hasAttribute:n=>n==="data-cw-direct-prepaid",form:{}};
+ const s=await scenario(valid,valid,{main:true,nativeError,element});
+ await s.click();assert.equal(s.dialog.open,false);
+ let prevented=false;
+ const submit=()=>s.events.submit({submitter:element,target:element.form,preventDefault(){prevented=true}});
+ await submit();assert.equal(prevented,false);assert.equal(s.calls.length,0);
+ s.storage.set('cartwala-native-cod-customer-v1:request','unresolved');
+ await submit();assert.equal(prevented,true);assert.equal(s.calls.length,0);
+}
+console.log('Direct prepaid uses zero COD or cart API calls in the COD handler and warns on unresolved payment.');

@@ -20,6 +20,15 @@ for(const file of files){
  changes.push([target,source]);
 }
 if(!count)changes.push([layout,html.replace(/<\/body\s*>/i,"{% render 'cw-cod-review', auto_install: true %}\n$&")]);
+// Keep native full payment outside the COD dialog on Cartwala-style cart forms.
+const cartPath=resolve(root,'sections/main-cart.liquid');
+let cart='';
+try {cart=await readFile(cartPath,'utf8')} catch(e){if(e.code!=='ENOENT')throw e}
+const button=/<button\b[^>]*name=["']checkout["'][^>]*data-cw-place-order[^>]*>[^<]*<\/button>/gi;
+if(!cart.includes('data-cw-direct-prepaid')){
+ if((cart.match(button)||[]).length===1)changes.push([cartPath,cart.replace(button,m=>m+'\n'+"          <button type=\"submit\" name=\"checkout\" class=\"btn btn-block\" data-cw-direct-prepaid style=\"margin-top:12px;background:#fff;color:#222;border:1px solid #444\">Pay online (Prepaid)</button>\n          <p style=\"font-size:.85rem;margin:6px 0 0;text-align:center\">Go straight to secure checkout without COD.</p>")]);
+ else throw Error('Map the native prepaid button to the custom cart form before publishing. See storefront/advanced-cod/prepaid-button.liquid.');
+}
 if(process.argv.includes('--check')&&changes.length)throw Error('COD installation incomplete');
 for(const [path,value] of changes){await mkdir(dirname(path),{recursive:true});await writeFile(path,value)}
 console.log('Cartwala COD files updated:',changes.length);
