@@ -1,6 +1,13 @@
 (async () => {
   'use strict';
-  const dialog = document.querySelector('[data-cw-cod-review]');
+  // Shopify's installer may append its old dialog again before </body>.
+  // Both assets are deferred. Keep our review first so the legacy ready guard exits.
+  const reviews = [...(document.querySelectorAll?.('dialog[data-cw-cod-review]') || [])];
+  const dialog = reviews.find(node => !node.querySelector('input[name="cw_cod_choice"]'))
+    || document.querySelector('[data-cw-cod-review]');
+  if (dialog && !dialog.querySelector('input[name="cw_cod_choice"]')) {
+    for (const other of reviews) if (other !== dialog) other.remove();
+  }
   if (!dialog || dialog.dataset.ready || !window.HTMLDialogElement || typeof dialog.showModal !== 'function') return;
   const labels = JSON.parse(dialog.querySelector('script[type="application/json"]').textContent);
   const base = window.Shopify?.routes?.root || '/';
