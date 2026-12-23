@@ -1,0 +1,9 @@
+--- a/layout/theme.liquid
++++ b/layout/theme.liquid
+@@ -30,5 +30,5 @@
+ .cw-pair #pair-chart{scroll-margin-top:110px}
+ </style>
+-</head><body><a class="skip-to-content-link" href="#MainContent">Skip to content</a>{% sections 'header-group' %}<main id="MainContent" role="main">{{ content_for_layout }}</main>{% sections 'footer-group' %}{% render 'cart-drawer' %}<div id="cw-toast" class="toast" role="status" aria-live="polite"></div>
++</head><body><a class="skip-to-content-link" href="#MainContent">Skip to content</a>{% sections 'header-group' %}<main id="MainContent" role="main">{{ content_for_layout }}</main>{% sections 'footer-group' %}<div id="cw-toast" class="toast" role="status" aria-live="polite"></div>
+ 
+ <script src="{{ 'theme.js' | asset_url }}" defer></script><script src="{{ 'cartwala-cart-flow-fix.js' | asset_url }}" defer></script>{% if request.page_type == 'product' and product.template_suffix != 'cw-pair' %}<script src="{{ 'cartwala-personalizer-complete-fix.js' | asset_url }}" defer></script>{% endif %}<script src="{{ 'cartwala-cart-ui-fix.js' | asset_url }}" defer></script><script src="{{ 'cartwala-cart-open-fix.js' | asset_url }}" defer></script>
