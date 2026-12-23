@@ -31,6 +31,9 @@ jobs:
           node-version: '22.18.0'
           cache: npm
 
+      - name: Verify native prepaid and Advanced COD
+        run: node scripts/verify-cartwala-cod.mjs
+
       - name: Check Shopify deployment token
         env:
           SHOPIFY_APP_AUTOMATION_TOKEN: ${{ secrets.SHOPIFY_APP_AUTOMATION_TOKEN }}

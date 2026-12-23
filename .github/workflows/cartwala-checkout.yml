@@ -1,0 +1,33 @@
+name: Cartwala checkout regression
+on:
+  push:
+    paths:
+      - 'storefront/advanced-cod/**'
+      - 'scripts/*cartwala-cod.mjs'
+      - '.github/workflows/cartwala-checkout.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/verify-cartwala-cod.mjs
+      - name: Verify migration and repeat installation
+        run: |
+          dir=$(mktemp -d)
+          mkdir -p "$dir"/{sections,snippets,layout}
+          echo '<body></body>' > "$dir/layout/theme.liquid"
+          echo '<button type="submit" name="checkout" class="btn btn-primary btn-block" data-cw-place-order>Place Order</button>' > "$dir/sections/main-cart.liquid"
+          echo '<a href="/checkout" class="btn btn-primary btn-block" data-cw-place-order>Place Order</a>' > "$dir/snippets/cart-drawer.liquid"
+          node scripts/install-cartwala-cod.mjs "$dir"
+          node scripts/install-cartwala-cod.mjs "$dir" --check
+          for file in "$dir/sections/main-cart.liquid" "$dir/snippets/cart-drawer.liquid"; do
+            grep -F 'Pay Online – Prepaid' "$file"
+            grep -F 'type="button"' "$file" | grep -F 'data-cw-advanced-cod'
+          done

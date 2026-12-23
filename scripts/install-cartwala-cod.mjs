@@ -9,7 +9,7 @@ const layout=resolve(root,'layout/theme.liquid');
 const html=await readFile(layout,'utf8');
 const count=(html.match(/{%-?\s*render\s+['"]cw-cod-review['"]/g)||[]).length;
 if(count>1||!/<\/body\s*>/i.test(html)) throw Error('Review layout before installing');
-const files=['assets/cw-cod-review.js','assets/cw-cod-review.css','snippets/cw-cod-review.liquid'];
+const files=['assets/cw-split-review.js','assets/cw-cod-review.css','snippets/cw-split-review.liquid'];
 const changes=[];
 for(const file of files){
  const target=resolve(root,file), source=await readFile(resolve(kit,file),'utf8');
@@ -19,15 +19,23 @@ for(const file of files){
  if(old!==undefined&&!process.argv.includes('--replace-cod'))throw Error('Inspect existing '+file+' before using --replace-cod');
  changes.push([target,source]);
 }
-if(!count)changes.push([layout,html.replace(/<\/body\s*>/i,"{% render 'cw-cod-review', auto_install: true %}\n$&")]);
-// Keep native full payment outside the COD dialog on Cartwala-style cart forms.
-const cartPath=resolve(root,'sections/main-cart.liquid');
-let cart='';
-try {cart=await readFile(cartPath,'utf8')} catch(e){if(e.code!=='ENOENT')throw e}
-const button=/<button\b[^>]*name=["']checkout["'][^>]*data-cw-place-order[^>]*>[^<]*<\/button>/gi;
-if(!cart.includes('data-cw-direct-prepaid')){
- if((cart.match(button)||[]).length===1)changes.push([cartPath,cart.replace(button,m=>m+'\n'+"          <button type=\"submit\" name=\"checkout\" class=\"btn btn-block\" data-cw-direct-prepaid style=\"margin-top:12px;background:#fff;color:#222;border:1px solid #444\">Pay online (Prepaid)</button>\n          <p style=\"font-size:.85rem;margin:6px 0 0;text-align:center\">Go straight to secure checkout without COD.</p>")]);
- else throw Error('Map the native prepaid button to the custom cart form before publishing. See storefront/advanced-cod/prepaid-button.liquid.');
+const integration="{% comment %}The COD app maintains the legacy render. Only one review may reach the page.{% endcomment %}\n  {% capture cw_split_review %}{% render 'cw-split-review', auto_install: true %}{% endcapture %}\n  {% if cw_split_review contains 'data-cw-cod-review' %}\n    {{ cw_split_review }}\n  {% elsif shop.metafields.cartwala_cod.public_settings.value.enabled %}\n    {% render 'cw-cod-review', auto_install: true %}\n  {% endif %}";
+const legacy=/{%-?\s*render\s+['"]cw-cod-review['"][^%]*%}/g;
+if (!html.includes(integration)) {
+ if (html.includes("cw-split-review")) throw Error("Inspect existing split review before deploying");
+ changes.push([layout,count ? html.replace(legacy,()=>integration) : html.replace(/<\/body\s*>/i,()=>integration+"\n</body>")]);
+}
+// Migrate only recognized Cartwala controls. An unknown cart must be mapped before rollout.
+for(const [file,fragment,legacy] of [
+ ['sections/main-cart.liquid','prepaid-button.liquid',/^ *<button type="submit" name="checkout" class="btn btn-primary btn-block" data-cw-place-order>Place Order<\/button>\n(?: *<button [^>\n]*data-cw-direct-prepaid[^>\n]*>[^<]*<\/button>\n *<p [^\n]*>Go straight to secure checkout without COD\.<\/p>\n)?/gm],
+ ['snippets/cart-drawer.liquid','drawer-buttons.liquid',/^ *<a href="\/checkout" class="btn btn-primary btn-block" data-cw-place-order[^>\n]*>Place Order<\/a>\n/gm]
+]){
+ const target=resolve(root,file), original=await readFile(target,'utf8');
+ const pair=await readFile(resolve(kit,fragment),'utf8');
+ const result=original.replace(legacy,()=>pair);
+ if(!result.includes(pair.trim()) || ['data-cw-direct-prepaid','data-cw-advanced-cod','data-cw-place-order'].some(attr=>result.split(attr).length!==2))
+   throw Error('Map a single prepaid and COD pair before publishing '+file);
+ if(result!==original) changes.push([target,result]);
 }
 if(process.argv.includes('--check')&&changes.length)throw Error('COD installation incomplete');
 for(const [path,value] of changes){await mkdir(dirname(path),{recursive:true});await writeFile(path,value)}

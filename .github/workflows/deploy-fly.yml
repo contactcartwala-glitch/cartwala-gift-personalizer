@@ -14,6 +14,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify native prepaid and Advanced COD
+        run: node scripts/verify-cartwala-cod.mjs
+
       - name: Setup flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
 
