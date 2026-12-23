@@ -213,3 +213,4 @@ for(const selector of ['button[name="checkout"]','a[href="/checkout"]','[data-cw
  assert.equal(state.events.submit,undefined);
 }
 console.log('Native checkout isolated from COD click and submit handlers.');
+for (const [,key] of source.matchAll(/labels\.(\w+)/g)) assert(snippet.includes('"'+key+'":'), 'Missing checkout message '+key);
