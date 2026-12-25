@@ -1,46 +1,59 @@
 name: Deploy Fly backend
 
+# This branch's manual deployment intentionally does not allocate IPs,
+# change secrets, alter scaling, update Shopify configuration, or run retention.
 on:
-  push:
-    branches: [master]
-    paths: ["app/**", "package.json", "package-lock.json", "Dockerfile", "prisma/**", "fly.toml", ".github/workflows/deploy-fly.yml"]
   workflow_dispatch:
 
 concurrency:
   group: deploy-fly-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - name: Verify backend and order exports
+        run: |
+          npm ci
+          npm run typecheck
+          npm run qa:order-assets
+          node scripts/verify-cartwala-print-bundle.cjs
+          npm run build
       - name: Setup flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
-
-      - name: Check server crash evidence
+      - name: Verify existing Fly app only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          flyctl status -a cartwala-gift-personalizer
-          flyctl logs --no-tail -a cartwala-gift-personalizer | grep -Ei 'out of memory|oom|killed process|memory limit|exit code|exited with|signal|connection refused' || true
-
-      - name: Ensure public IPv4
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          set -e
-          flyctl ips allocate-v4 -a cartwala-gift-personalizer || true
-          flyctl ips list -a cartwala-gift-personalizer
-
-      - name: Deploy backend
+          test -n "$FLY_API_TOKEN"
+          flyctl status -a cartwala-gift-personalizer >/dev/null
+          # Read names only; do not expose secret values or digests.
+          keys="$(flyctl secrets list -a cartwala-gift-personalizer)"
+          if printf '%s' "$keys" | grep -q CARTWALA_SPIRAL_SIGNING_SEED_A &&
+             printf '%s' "$keys" | grep -q CARTWALA_SPIRAL_SIGNING_SEED_B; then
+            echo "Spiral signer keys: present"
+          else
+            echo "Spiral signer keys: missing or unverified"
+          fi
+          if printf '%s' "$keys" | grep -q CARTWALA_SPIRAL_EXPORT_ENABLED; then
+            echo "Spiral export flag: present (value not read)"
+          else
+            echo "Spiral export flag: missing or unverified"
+          fi
+      - name: Deploy existing backend only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl deploy --remote-only -a cartwala-gift-personalizer
-
-      - name: Check original photo retention without deleting files
+      - name: Check existing Fly health
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: flyctl ssh console -a cartwala-gift-personalizer -C 'node /app/scripts/run-original-cleanup.mjs --dry-run'
+        run: flyctl status -a cartwala-gift-personalizer
