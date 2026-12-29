@@ -218,3 +218,23 @@ console.log("Verified original ZIP repair, integrity, shop isolation and concurr
 console.log("Original URL recovery, host checks, live reachability and unconditional deletion guard passed");
 assert.match(fs.readFileSync(".github/workflows/photo-original-retention.yml","utf8"), /run-original-cleanup\.mjs --dry-run'/);
 console.log("Retention fixtures passed: shared holds, recovery, API errors, blocked deletes, no writes.");
+
+const archiveShop = "0k9icg-ns.myshopify.com";
+let incompleteIndex = false;
+const {indexedOriginals} = load("app/lib/archive-index.server.ts",{
+  "../db.server":{default:{
+    originalArchiveIndex:{findUnique:async()=>({shop:archiveShop, number:"1234", orderId:"order",archiveIds:["b","a"]})},
+    photoOriginalArchive:{findMany:async({where})=>{
+      assert.equal(where.shop,archiveShop);
+      assert.equal(where.deletedAt,null);
+      assert.equal(where.orders.some.orderId,"order");
+      return incompleteIndex ? [{id:"a"}] : [{id:"a"},{id:"b"}];
+    }}
+  }}
+});
+assert.deepEqual((await indexedOriginals(archiveShop,"1234")).map(r=>r.id),["b","a"]);
+assert.deepEqual(await indexedOriginals("other","1234"),[]);
+assert.deepEqual(await indexedOriginals(archiveShop,"1235"),[]);
+incompleteIndex = true;
+await assert.rejects(indexedOriginals(archiveShop,"1234"),/incomplete/);
+console.log("Historical original archive isolation, order, and missing-link checks passed.");

@@ -4,6 +4,7 @@ import { repairLocation, originalLocations, originalLocationsQuery } from "./ori
 import { originalArchiveIds, originalsDeleteAfter } from "./photo-originals";
 
 type SavedOrder = {
+  name: string;
   id: string;
   displayFulfillmentStatus: string;
   closedAt: string | null;
@@ -28,7 +29,7 @@ const completedAt = (order: SavedOrder) => {
   const latest = dates.filter(Number.isFinite);
   return latest.length ? new Date(Math.max(...latest)) : null;
 };
-const fields = `id displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
+const fields = `id name displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
   lineItems(first:100) { nodes { customAttributes { key value } } pageInfo { hasNextPage } }`;
 export async function cleanupPhotoOriginals(dryRun = true, now = new Date(), repairLinks = false) {
   if (!dryRun) throw new Error("Original photo deletion is disabled.");
@@ -152,6 +153,22 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date(), rep
             ),
           ),
         ];
+        if (repairLinks && shop === "0k9icg-ns.myshopify.com" && ids.length &&
+            ids.every(id => byId.has(id)) && /^#\d{1,15}$/.test(order.name)) {
+          const orderId = order.id;
+          await prisma.$transaction(async tx => {
+            for (const archiveId of ids) {
+              await tx.photoOriginalArchiveOrder.upsert({
+                where:{archiveId_orderId:{archiveId,orderId}},
+                create:{archiveId,orderId,completedAt:completedAt(order)},update:{}
+              });
+            }
+            await tx.originalArchiveIndex.upsert({
+              where:{shop_orderId:{shop,orderId}},
+              create:{shop,orderId,number:order.name.slice(1),archiveIds:ids},update:{}
+            });
+          });
+        }
         for (const archiveId of ids)
           if (byId.has(archiveId)) {
             const date = completedAt(order);

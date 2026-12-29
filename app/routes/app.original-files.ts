@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { indexedOriginals } from "../lib/archive-index.server";
+import { readOriginalArchive } from "../lib/photo-original-zip.server";
 import { downloadOriginal, originalLocations, originalLocationsQuery } from "../lib/original-locations.server";
 import type { LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
@@ -10,6 +13,27 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const orderId = query.get("orderId"),
     lineId = query.get("lineItemId");
   try {
+    const number = query.get("archiveNumber");
+    if (number !== null) {
+      const part = query.get("part") || "";
+      if (!/^[1-9]\d{0,3}$/.test(part)) throw new Error("Invalid archive part.");
+      const scopes = await admin.graphql("query ArchiveAccess { currentAppInstallation { accessScopes { handle } } }");
+      const access = await scopes.json() as {data?:{currentAppInstallation?:{accessScopes?:Array<{handle:string}>}}};
+      if (!access.data?.currentAppInstallation?.accessScopes?.some(s=>["read_orders","write_orders"].includes(s.handle)))
+        throw new Error("Order access required.");
+      const row = (await indexedOriginals(session.shop,number))[Number(part)-1];
+      if (!row?.fileId) throw new Error("Saved archive unavailable.");
+      const bytes = await downloadOriginal(row.url, async () => {
+        const urls = await originalLocations([row.fileId!], ids=>admin.graphql(originalLocationsQuery,{variables:{ids}}));
+        return urls.get(row.fileId!);
+      });
+      if (bytes.length !== row.byteSize || createHash("sha256").update(bytes).digest("hex") !== row.hash ||
+          readOriginalArchive(bytes).originals.length !== row.photoCount)
+        throw new Error("Saved archive verification failed.");
+      return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/zip",
+        "Content-Disposition":'attachment; filename="'+number+'-Originals-'+part+'.zip"',
+        "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
     const response = await admin.graphql(
       `#graphql
       query CartwalaOriginalOrder($id: ID!) { order(id: $id) { name lineItems(first:100) { nodes { id customAttributes { key value } } } } }`,

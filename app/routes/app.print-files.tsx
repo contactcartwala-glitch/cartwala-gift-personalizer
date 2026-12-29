@@ -1,3 +1,4 @@
+import { indexedOriginals } from "../lib/archive-index.server";
 /* eslint-disable @typescript-eslint/no-explicit-any, no-empty -- Shopify GraphQL and ag-psd payloads are runtime-normalized below. */
 import { useMemo, useState } from "react";
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
@@ -183,7 +184,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";
   }
-  return { items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
+  let savedParts: number[] = [];
+  if (orderQuery && !loadError && !payload?.data?.orders?.nodes?.length) {
+    try {
+      savedParts = (await indexedOriginals(session.shop, orderNumber.replace(/^#/, ""))).map(r => r.photoCount);
+    } catch { loadError = "Archived originals could not be verified."; }
+  }
+  return { savedParts, items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
 };
 // Shopify file properties can be serialized [thumbnail, original] pairs.
 // Preserve other JSON properties (especially the saved layer layout).
@@ -740,7 +747,7 @@ async function downloadPsd(item: PrintItem) {
   );
 }
 export default function PrintFilesPage() {
-  const { items, spiralOrders, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
+  const { savedParts, items, spiralOrders, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [receipt, setReceipt] = useState({search:"", text:""});
   const sendChecked = async (blob: Blob, filename: string, kind: "originals" | "spiral" | "glossy" | "pdf") => {
@@ -920,7 +927,18 @@ export default function PrintFilesPage() {
           editable text as separate layers.
         </s-paragraph>
       </s-section>
-      {grouped.length === 0 ? (
+      {savedParts.length ? (
+        <s-section heading={`#${orderNumber.replace(/^#/, "")} · Saved original photos`}>
+          <s-paragraph>Archive only. Check current payment and fulfillment in Shopify Orders.</s-paragraph>
+          {savedParts.map((count,i) => <button type="button" key={i} disabled={Boolean(working)}
+            style={{padding:12,marginRight:8}} onClick={()=>run("saved-"+i,async()=>{
+              const number=orderNumber.replace(/^#/,"");
+              const response=await fetch("/app/original-files?archiveNumber="+number+"&part="+(i+1));
+              if(!response.ok) throw new Error("Could not verify the original ZIP.");
+              await sendChecked(await response.blob(),number+"-Originals-"+(i+1)+".zip","originals");
+            })}>Original ZIP {i+1} · {count} photos</button>)}
+        </s-section>
+      ) : grouped.length === 0 ? (
         <s-section heading="No personalised orders yet">
           <s-paragraph>
             {orderNumber

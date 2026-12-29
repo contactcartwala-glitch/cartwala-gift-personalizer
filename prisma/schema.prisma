@@ -86,3 +86,12 @@ model PhotoOriginalArchiveOrder {
   @@id([archiveId, orderId])
   @@index([orderId])
 }
+
+model OriginalArchiveIndex {
+  shop String
+  orderId String
+  number String
+  archiveIds String[]
+  @@id([shop, orderId])
+  @@unique([shop, number])
+}

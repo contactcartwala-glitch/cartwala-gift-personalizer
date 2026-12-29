@@ -25,6 +25,7 @@ jobs:
       - name: Verify order exports before deployment
         run: |
           npm ci --no-audit --no-fund
+          npx prisma generate
           npm run typecheck
           npm run qa:order-assets
           node scripts/verify-cartwala-print-bundle.cjs
