@@ -1,6 +1,16 @@
 export const PRINT_DPI = 300;
 export const SHEET_WIDTH = 3900;
 export const SHEET_HEIGHT = 5700;
+export const CARTWALA_SHOP = "0k9icg-ns.myshopify.com";
+const CARTWALA_PHOTO_STYLES = new Map([
+  ["Glossy Polaroid Prints", "15411775504569"], ["Square Glossy Prints", "15411775537337"],
+  ["Vertical Glossy Prints", "15411775570105"], ["Horizontal Glossy Prints", "15411775602873"],
+  ["Large Horizontal Glossy Prints", "15411775635641"], ["Large Vertical Glossy Prints", "15411775668409"],
+]);
+export function isCartwalaPhotoPrint(attributes: Record<string, string>, productId?: string) {
+  const expected = CARTWALA_PHOTO_STYLES.get(attributes["Print style"] || "");
+  return Boolean(expected) && productId === `gid://shopify/Product/${expected}`;
+}
 // 3 mm outside margin and cutting gap; never scale a photo to fit a sheet.
 export const CUT_GAP = Math.round((3 * PRINT_DPI) / 25.4);
 
@@ -42,13 +52,17 @@ export function polaroidSheetLayout(width: number, height: number) {
 }
 
 export function polaroidZipUrls(attributes: Record<string, string>) {
-  return Object.entries(attributes)
+  const parts = Object.entries(attributes)
     .flatMap(([key, value]) => {
       const match = /^Print files (\d+)$/i.exec(key);
       if (!match) return [];
-      if (!/^https:\/\/cdn\.shopify\.com\/.*\.zip(?:\?|$)/i.test(value))
+      if (!/^[1-9]\d?$/.test(match[1]) ||
+          !/^https:\/\/cdn\.shopify\.com\/s\/files\/1\/0803\/7931\/4361\/uploads\/[\w.%+~-]+\.zip(?:\?[^#\s]*)?$/i.test(value))
         throw new Error(`The saved ${key} ZIP link is missing or invalid.`);
       return [{ index: Number(match[1]), url: value }];
     })
     .sort((a, b) => a.index - b.index);
+  if (parts.some((part, index) => part.index !== index + 1))
+    throw new Error("A numbered print ZIP is missing or duplicated.");
+  return parts;
 }
