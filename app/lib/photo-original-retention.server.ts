@@ -48,9 +48,9 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
       let after: string | null = null;
       do {
         const response: Response = await admin.graphql(
-          `#graphql
+          `
           query CartwalaOriginalRetentionOrders($after: String, $query: String!) {
-            orders(first:50,after:$after,query:$query,sortKey:CREATED_AT,reverse:true) {
+            orders(first:10,after:$after,query:$query,sortKey:CREATED_AT,reverse:true) {
               nodes { ${fields} } pageInfo { hasNextPage endCursor }
             }
           }`,
@@ -81,7 +81,7 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
       ];
       for (const id of linkedIds.filter((id) => !seenOrders.has(id))) {
         const response: Response = await admin.graphql(
-          `#graphql query CartwalaOriginalRetentionOrder($id: ID!) { order(id:$id) { ${fields} } }`,
+          `query CartwalaOriginalRetentionOrder($id: ID!) { order(id:$id) { ${fields} } }`,
           { variables: { id } },
         );
         const json: OriginalOrdersPayload = await response.json();
