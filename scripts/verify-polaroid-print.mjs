@@ -54,8 +54,8 @@ for (const label of [
 assert.equal(polaroidSheetLayout(827, 1181).capacity, 18);
 assert.deepEqual(
   polaroidZipUrls({
-    "Print files 2": "https://cdn.shopify.com/2.zip",
-    "Print files 1": "https://cdn.shopify.com/1.zip",
+    "Print files 2": "https://cdn.shopify.com/s/files/1/0803/7931/4361/uploads/2.zip",
+    "Print files 1": "https://cdn.shopify.com/s/files/1/0803/7931/4361/uploads/1.zip",
   }).map((p) => p.index),
   [1, 2],
 );

@@ -83,12 +83,13 @@ export async function buildPolaroidPrintExport(
   attributes: Record<string, string>,
   quantity = 1,
   progress: (message: string) => void = () => {},
+  loadArchive?: (part: number) => Promise<Response>,
 ) {
   const size = polaroidPrintSize(attributes["Print size"] || "");
   const layout = polaroidSheetLayout(size.width, size.height);
   const archives = polaroidZipUrls(attributes);
   if (!archives.length)
-    throw new Error("No Polaroid print ZIP was saved for this order.");
+    throw new Error("No photo print ZIP was saved for this order.");
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100)
     throw new Error("Invalid order quantity.");
   const files: Record<string, Uint8Array> = {};
@@ -102,8 +103,8 @@ export async function buildPolaroidPrintExport(
   let manifest: Manifest | null = null;
   for (const archive of archives) {
     progress(`Loading saved ZIP ${archive.index}/${archives.length}…`);
-    const response = await fetch(`/app/print-asset?url=${encodeURIComponent(archive.url)}`);
-    if (!response.ok) throw new Error("A saved Polaroid ZIP could not be downloaded. Please retry.");
+    const response = loadArchive ? await loadArchive(archive.index) : await fetch(`/app/print-asset?url=${encodeURIComponent(archive.url)}`);
+    if (!response.ok) throw new Error("A saved photo print ZIP could not be downloaded. Please retry.");
     const part = unzipSync(new Uint8Array(await response.arrayBuffer()));
     for (const [name, bytes] of Object.entries(part)) {
       if (name === "print-manifest.json") {
@@ -206,6 +207,16 @@ export async function buildPolaroidPrintExport(
   } finally {
     canvas.width = canvas.height = 1;
   }
+  // Reuse the exact 300 DPI sheet images for the print-ready 13 × 19 PDF.
+  // This executes in the authenticated staff export, never during buyer checkout.
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  for (const sheet of sheets) {
+    const image = await pdf.embedJpg(files[sheet.file]);
+    const page = pdf.addPage([13 * 72, 19 * 72]);
+    page.drawImage(image, { x: 0, y: 0, width: 13 * 72, height: 19 * 72 });
+  }
+  files["sheets/13x19-300dpi.pdf"] = new Uint8Array(await pdf.save());
   files["print-manifest.json"] = strToU8(
     JSON.stringify(
       {
@@ -222,6 +233,7 @@ export async function buildPolaroidPrintExport(
         sheetHeightPx: SHEET_HEIGHT,
         cuttingGapMm: 3,
         sheetCapacity: layout.capacity,
+        printPDF: "sheets/13x19-300dpi.pdf",
         sheets,
       },
       null,

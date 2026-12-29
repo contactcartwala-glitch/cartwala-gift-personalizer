@@ -7,7 +7,8 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { crystalPrintFile } from "../lib/crystal-print.client";
 import { originalArchiveIds } from "../lib/photo-originals";
-import { polaroidZipUrls } from "../lib/polaroid-print-layout";
+import { CARTWALA_SHOP, isCartwalaPhotoPrint, polaroidZipUrls } from "../lib/polaroid-print-layout";
+import { spiralExportsEnabled } from "../lib/spiral-export-enabled.server";
 import { orderedPrintSize } from "../lib/print-dimensions";
 import { printPngWithDpi } from "../lib/png-print-density.client";
 import { DESIGN_ATTRIBUTE } from "../lib/signature-day.server";
@@ -24,6 +25,7 @@ type PrintItem = {
   quantity: number;
   attributes: Attribute[];
   config: unknown;
+  cartwalaPhotoPrint?: boolean;
 };
 type PhotoDesign = {
   i: string;
@@ -93,7 +95,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       loadError = "Enter a Shopify order number, such as #1042.";
     } else {
       const response = await admin.graphql(`#graphql
- query CartwalaPrintOrders($query: String) { orders(first: 50, query: $query, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`, { variables: { query: orderQuery } });
+ query CartwalaPrintOrders($query: String) { orders(first: 50, query: $query, reverse: true, sortKey: CREATED_AT) { nodes { id name createdAt cancelledAt displayFinancialStatus lineItems(first: 100) { nodes { id name title quantity currentQuantity customAttributes { key value } product { id title templateSuffix metafield(namespace: "$app", key: "personalizer_config") { jsonValue } } } } } pageInfo { hasNextPage endCursor } } }`, { variables: { query: orderQuery } });
       payload = (await response.json()) as any;
       if (payload.errors?.length) throw new Error(payload.errors[0].message);
     }
@@ -102,6 +104,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     loadError = orderLookupMessage(error);
   }
   const items: PrintItem[] = [];
+  const spiralOrders = new Map<string, {order:string;line:string;name:string}>();
   const signatureOrders: Array<{ orderName: string; createdAt: string; financialStatus: string;
     productTitle: string; designId: string }> = [];
   for (const order of payload?.data?.orders?.nodes || [])
@@ -109,6 +112,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const attributes: Attribute[] = Array.isArray(line.customAttributes)
         ? line.customAttributes
         : [];
+      const exactCartwalaShop = session.shop === CARTWALA_SHOP;
+      const books = attributes.filter(a => a.key === "_SpiralBook");
+      if (exactCartwalaShop && spiralExportsEnabled() && !order.cancelledAt &&
+          line.currentQuantity > 0 && line.product?.id === "gid://shopify/Product/15688706523321" &&
+          books.length === 1 && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(books[0].value))
+        spiralOrders.set(line.id,{order:order.id,line:line.id,name:order.name});
+      const exactPhotoPrint = exactCartwalaShop && !order.cancelledAt && line.currentQuantity > 0 &&
+        isCartwalaPhotoPrint(Object.fromEntries(attributes.map(({key,value}) => [key,value])),line.product?.id);
       const signatureId = attributes.find((a) => a.key === DESIGN_ATTRIBUTE)?.value;
       if (signatureId) signatureOrders.push({ orderName: order.name, createdAt: order.createdAt,
         financialStatus: order.displayFinancialStatus || "UNKNOWN", productTitle: line.title || line.name,
@@ -140,7 +151,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           line.title ||
           line.product?.title ||
           "Personalised product",
-        quantity: line.quantity || 1,
+        quantity: exactPhotoPrint ? line.currentQuantity : line.quantity || 1,
+        cartwalaPhotoPrint: exactPhotoPrint,
         attributes,
         config: line.product?.metafield?.jsonValue || null,
       });
@@ -171,7 +183,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";
   }
-  return { items, signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
+  return { items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
 };
 // Shopify file properties can be serialized [thumbnail, original] pairs.
 // Preserve other JSON properties (especially the saved layer layout).
@@ -728,8 +740,46 @@ async function downloadPsd(item: PrintItem) {
   );
 }
 export default function PrintFilesPage() {
-  const { items, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
+  const { items, spiralOrders, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [receipt, setReceipt] = useState({search:"", text:""});
+  const sendChecked = async (blob: Blob, filename: string, kind: "originals" | "spiral" | "glossy" | "pdf") => {
+    if (!blob.size) throw new Error("This file is empty. Please retry.");
+    const details: string[] = [];
+    let pdfBytes: Uint8Array | undefined;
+    if (kind === "pdf") pdfBytes = new Uint8Array(await blob.arrayBuffer());
+    else {
+      const { unzipSync } = await import("fflate");
+      const target = kind === "spiral" ? "book-01/13x19-duplex.pdf" : "sheets/13x19-300dpi.pdf";
+      let images = 0, sheets = 0, entries = 0;
+      const zip = unzipSync(new Uint8Array(await blob.arrayBuffer()), {filter: entry => {
+        if (!entry.name.endsWith("/") && entry.originalSize > 0) {
+          entries++;
+          if (entry.name.startsWith("sheets/") && /\.jpg$/i.test(entry.name)) sheets++;
+          else if (/\.(jpe?g|png|webp|heic|heif|avif|tiff?|bmp|gif)$/i.test(entry.name)) images++;
+        }
+        return kind !== "originals" && entry.name === target;
+      }});
+      if (!entries) throw new Error("The ZIP contains no files.");
+      details.push(entries + " files");
+      if (images) details.push(images + " images");
+      if (sheets) details.push(sheets + " sheets");
+      if (kind !== "originals") {
+        pdfBytes = zip[target];
+        if (!pdfBytes?.length) throw new Error("The print PDF is missing from this ZIP.");
+      }
+    }
+    if (pdfBytes) {
+      const { PDFDocument } = await import("pdf-lib");
+      const pdf = await PDFDocument.load(pdfBytes);
+      const pages = pdf.getPages();
+      if (!pages.length || pages.some(p => Math.abs(p.getWidth()-936) > 0.1 || Math.abs(p.getHeight()-1368) > 0.1))
+        throw new Error("Unexpected PDF sheet size. Check the file before printing.");
+      details.push(pages.length + " PDF pages at 13 × 19 in");
+    }
+    downloadBlob(blob,filename);
+    setReceipt({search:searchParams.toString(),text:filename + " · " + details.join(" · ") + " · " + blob.size + " bytes · Download requested"});
+  };
   const [working, setWorking] = useState("");
   const [albumProgress, setAlbumProgress] = useState("");
   const grouped = useMemo(() => {
@@ -740,6 +790,7 @@ export default function PrintFilesPage() {
   }, [items]);
   const run = async (k: string, task: () => Promise<void>) => {
     if (working) return;
+    setReceipt({search:"",text:""});
     setWorking(k);
     try {
       await task();
@@ -759,13 +810,27 @@ export default function PrintFilesPage() {
       const result = await response.json();
       throw new Error(result.error || "Could not download original photos.");
     }
-    downloadBlob(await response.blob(), `${safeFile(item.orderName)}-Original-Photos.zip`);
+    await sendChecked(await response.blob(), `${safeFile(item.orderName)}-Original-Photos.zip`,"originals");
   };
-  const downloadPolaroid = async (item: PrintItem) => {
+  const downloadPolaroid = async (item: PrintItem, pdfOnly = false) => {
     const { buildPolaroidPrintExport } = await import("../lib/polaroid-print-export.client");
-    const bytes = await buildPolaroidPrintExport(attrMap(item.attributes), item.quantity, setAlbumProgress);
-    downloadBlob(new Blob([new Uint8Array(bytes)], { type: "application/zip" }),
-      `${safeFile(`${item.orderName}-${item.productTitle}`)}-photos-and-13x19-sheets-300dpi.zip`);
+    const loadArchive = item.cartwalaPhotoPrint
+      ? async (part: number) => {
+          const query = new URLSearchParams({orderId:item.orderId,lineItemId:item.lineItemId,part:String(part)});
+          return fetch("/app/print-zip-asset?" + query);
+        }
+      : undefined;
+    const bytes = await buildPolaroidPrintExport(attrMap(item.attributes), item.quantity, setAlbumProgress, loadArchive);
+    const filename = safeFile(item.orderName + "-" + item.productTitle);
+    if (pdfOnly) {
+      const {unzipSync} = await import("fflate");
+      const path = "sheets/13x19-300dpi.pdf";
+      const pdf = unzipSync(bytes,{filter: entry => entry.name === path})[path];
+      if (!pdf?.length) throw new Error("No sheet PDF found.");
+      await sendChecked(new Blob([new Uint8Array(pdf)], {type:"application/pdf"}),filename+"-13x19.pdf","pdf");
+    } else {
+      await sendChecked(new Blob([new Uint8Array(bytes)], {type:"application/zip"}),filename+"-photos-and-13x19-sheets-300dpi.zip","glossy");
+    }
   };
   const downloadAlbum = async (item: PrintItem, format: "zip" | "pdf") => {
     const attributes = attrMap(item.attributes), pages = albumPrintPages(attributes);
@@ -810,6 +875,19 @@ export default function PrintFilesPage() {
           }}>Show recent orders</button></>}
         </form>
       </s-section>
+      {receipt.text && receipt.search === searchParams.toString() && <p role="status" style={{overflowWrap:"anywhere"}}>{receipt.text}</p>}
+      {spiralOrders.map(row => <s-section key={row.line} heading={`${row.name} · Spiral Photo Book`}>
+          {Object.entries({pdf:"13 × 19 PDF",print:"Print ZIP",originals:"Original Photos ZIP"}).map(([format,label]) => {
+            const key = `${row.line}:spiral:${format}`;
+            return <button key={format} type="button" disabled={Boolean(working)} onClick={() => run(key, async () => {
+              const res = await fetch("/app/spiral-export", {method:"POST",body:new URLSearchParams({...row,format})});
+              const mime = format === "pdf" ? "application/pdf" : "application/zip";
+              if (!res.ok || res.headers.get("content-type") !== mime)
+                throw new Error("The Spiral print file could not be verified. Please retry.");
+              await sendChecked(await res.blob(),`${safeFile(row.name)}-spiral-${format}${format === "pdf" ? ".pdf" : ".zip"}`,format === "print" ? "spiral" : format === "pdf" ? "pdf" : "originals");
+            })}>{working === key ? "Preparing print files…" : label}</button>;
+          })}
+        </s-section>)}
       {loadError && <s-section heading="Print Files needs attention"><s-paragraph>{loadError}</s-paragraph></s-section>}
       <s-section heading="Signature Day T-shirts">
         {signatureOrders.length === 0 ? <s-paragraph>No Signature Day orders yet.</s-paragraph> :
@@ -859,13 +937,14 @@ export default function PrintFilesPage() {
             {orderItems.map((item) => {
               const { design, exact, attributes } = getDesign(item);
               const isPolaroid = /polaroid/i.test(item.productTitle + " " + (attributes["Print style"] || ""));
+               const isSheetPrint = Boolean(item.cartwalaPhotoPrint) || isPolaroid;
               let polaroidProblem = "";
-              if (isPolaroid) try {
+              if (isSheetPrint) try {
                 if (!polaroidZipUrls(attributes).length) polaroidProblem = "Saved print ZIP is missing.";
               } catch (error) { polaroidProblem = error instanceof Error ? error.message : "Saved print ZIP is invalid."; }
               const archiveIds = originalArchiveIds(item.attributes);
               const originalsAvailable = archiveIds.length > 0 && archiveIds.every(id => originals[id]?.available);
-              const photoPrintBatch = isPolaroid || item.attributes.some(attribute => /^Print files \d+$/.test(attribute.key));
+              const photoPrintBatch = isSheetPrint || item.attributes.some(attribute => /^Print files \d+$/.test(attribute.key));
               const albumPages = albumPrintPages(attributes);
               const isAlbum = albumPages.length > 0 || Boolean(attributes["Album print pages"]);
               const albumProblem = isAlbum ? albumPrintProblem(albumPages, attributes) : "";
@@ -896,7 +975,7 @@ export default function PrintFilesPage() {
                     style={{ color: "#666", fontSize: 13, marginBottom: 12 }}
                   >
                     Qty {item.quantity} ·{" "}
-                    {isPolaroid
+                    {isSheetPrint
                       ? polaroidProblem || `${attributes["Number of prints"] || ""} prints per pack · ${attributes["Print size"] || ""} · 300 DPI · 13 × 19 inch sheets`
                       : isAlbum
                       ? albumProblem || `${albumPages.length} album print pages ready · Covers included`
@@ -905,7 +984,7 @@ export default function PrintFilesPage() {
                       : exact && complete
                       ? "Layer data ready"
                       : hasSource ? "Recovery PSD only — check layout before printing" : "Original photos missing — print export unavailable"}
-                    {!isPolaroid && !isAlbum && missing.length > 0 ? ` (${missing.length}/${design.p.length})` : ""}
+                    {!isSheetPrint && !isAlbum && missing.length > 0 ? ` (${missing.length}/${design.p.length})` : ""}
                   </div>
                   {photoPrintBatch && <div style={{ marginBottom: 12 }}>
                     <button type="button" disabled={Boolean(working) || !originalsAvailable}
@@ -918,7 +997,8 @@ export default function PrintFilesPage() {
                         : archiveIds.length ? "Originals are unavailable or the retention period has ended." : "Original photos were not saved for this older order."}
                     </p>
                   </div>}
-                  {isPolaroid ? <>
+                  {isSheetPrint ? <>
+                    <button type="button" disabled={Boolean(working) || Boolean(polaroidProblem)} onClick={() => run(`${item.lineItemId}:sheetpdf`, () => downloadPolaroid(item,true))} style={{padding:"10px",marginRight:8}}>{working === `${item.lineItemId}:sheetpdf` ? albumProgress || "Preparing PDF…" : "Download 13 × 19 PDF"}</button>
                     <button type="button" disabled={Boolean(working) || Boolean(polaroidProblem)}
                       onClick={() => run(`${item.lineItemId}:polaroid`, () => downloadPolaroid(item))}
                       style={{ background: "#ff6200", color: "white", border: 0, borderRadius: 8,
@@ -926,7 +1006,7 @@ export default function PrintFilesPage() {
                       {working === `${item.lineItemId}:polaroid` ? albumProgress || "Preparing print ZIP…" : "Download Photos + 13 × 19 Sheets (ZIP)"}
                     </button>
                     <p style={{ fontSize: 13, color: "#666" }}>
-                      Ordered-size photos and all copies arranged on 13 × 19 inch sheets at 300 DPI, with 3 mm cutting gaps. Print at 100% / Actual size.
+                      ZIP includes ordered-size photos, 13 × 19 inch JPG sheets and one print-ready PDF at 300 DPI, with 3 mm cutting gaps. Print at 100% / Actual size.
                     </p>
                   </> : isCrystal ? <>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

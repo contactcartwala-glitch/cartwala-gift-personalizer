@@ -3,44 +3,68 @@ name: Deploy Fly backend
 on:
   push:
     branches: [master]
-    paths: ["app/**", "package.json", "package-lock.json", "Dockerfile", "prisma/**", "fly.toml", ".github/workflows/deploy-fly.yml"]
+    paths: ["app/**", "scripts/**", "package.json", "package-lock.json", "Dockerfile", "prisma/**", "fly.toml", ".github/workflows/deploy-fly.yml"]
+  pull_request:
+    branches: [master]
+    paths: ["app/**", "scripts/**", "package.json", "package-lock.json", "Dockerfile", "prisma/**", "fly.toml", ".github/workflows/deploy-fly.yml"]
   workflow_dispatch:
 
-concurrency:
-  group: deploy-fly-production
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - name: Verify order exports before deployment
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run qa:order-assets
+          node scripts/verify-cartwala-print-bundle.cjs
+          npm run build
 
-      - name: Setup flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
-
-      - name: Check server crash evidence
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    concurrency:
+      group: deploy-fly-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Check live app and required Spiral settings
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
+          set -eu
+          flyctl status -a cartwala-gift-personalizer >/dev/null
+          keys="$(flyctl secrets list -a cartwala-gift-personalizer)"
+          for key in CARTWALA_SPIRAL_EXPORT_ENABLED CARTWALA_SPIRAL_SIGNING_SEED_A CARTWALA_SPIRAL_SIGNING_SEED_B; do
+            grep -qw "$key" <<<"$keys" || { echo "Missing required setting $key"; exit 1; }
+          done
+      - name: Deploy only the tested current master
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -eu
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          flyctl deploy --remote-only -a cartwala-gift-personalizer
           flyctl status -a cartwala-gift-personalizer
-          flyctl logs --no-tail -a cartwala-gift-personalizer | grep -Ei 'out of memory|oom|killed process|memory limit|exit code|exited with|signal|connection refused' || true
-
-      - name: Ensure public IPv4
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          set -e
-          flyctl ips allocate-v4 -a cartwala-gift-personalizer || true
-          flyctl ips list -a cartwala-gift-personalizer
-
-      - name: Deploy backend
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: flyctl deploy --remote-only -a cartwala-gift-personalizer
-
       - name: Check original photo retention without deleting files
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: flyctl ssh console -a cartwala-gift-personalizer -C 'node /app/scripts/run-original-cleanup.mjs --dry-run'
+        run: |
+          for attempt in 1 2 3; do
+            if flyctl ssh console -a cartwala-gift-personalizer -C 'node /app/scripts/run-original-cleanup.mjs --dry-run'; then exit 0; fi
+            sleep 10
+          done
+          exit 1
