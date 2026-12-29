@@ -13,8 +13,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     !/^[a-f0-9]{64}$/.test(provided)
   )
     return new Response("Unauthorized", { status: 401 });
+  if (!dryRun) return new Response("Deletion disabled", { status: 403 });
   const expected = createHmac("sha256", secret)
-    .update(`${timestamp}:photo-original-cleanup:${dryRun ? "dry" : "delete"}`)
+    .update(`${timestamp}:photo-original-cleanup:dry`)
     .digest("hex");
   if (
     !timingSafeEqual(Buffer.from(provided, "hex"), Buffer.from(expected, "hex"))

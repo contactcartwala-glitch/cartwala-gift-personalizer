@@ -1,3 +1,4 @@
+import { downloadOriginal, originalLocations, originalLocationsQuery } from "../lib/original-locations.server";
 import type { LoaderFunctionArgs } from "react-router";
 import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
@@ -28,28 +29,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     });
     if (
       rows.length !== ids.length ||
-      rows.some((row) => row.deletedAt || !row.url)
+      rows.some((row) => row.deletedAt || (!row.url && !row.fileId))
     )
       throw new Error(
         "Original photos are unavailable or their retention period has ended.",
       );
     const archives: Uint8Array[] = [];
     for (const id of ids) {
-      const url = rows.find((row) => row.id === id)!.url!;
-      if (new URL(url).hostname !== "cdn.shopify.com")
-        throw new Error("Invalid original file host.");
-      const upstream = await fetch(url, {
-        redirect: "error",
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!upstream.ok)
-        throw new Error("Could not load original photos. Please retry.");
-      if (Number(upstream.headers.get("content-length")) > 20 * 1024 * 1024)
-        throw new Error("Original file is too large.");
-      const bytes = new Uint8Array(await upstream.arrayBuffer());
-      if (bytes.length > 20 * 1024 * 1024)
-        throw new Error("Original file is too large.");
-      archives.push(bytes);
+      const row = rows.find((entry) => entry.id === id)!;
+      archives.push(await downloadOriginal(row.url, async () => {
+        if (!row.fileId) return;
+        const urls = await originalLocations([row.fileId], ids =>
+          admin.graphql(originalLocationsQuery, { variables: { ids } }));
+        return urls.get(row.fileId);
+      }));
     }
     const result = mergeOriginalArchives(archives);
     const name = String(json.data?.order?.name || orderId).replace(/[^a-z0-9_-]/gi, "");

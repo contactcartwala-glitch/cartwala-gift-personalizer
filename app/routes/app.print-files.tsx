@@ -178,7 +178,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   let originals: Record<string, { available: boolean; photoCount: number }> = {};
   if (originalIds.length) try {
     const archives = await prisma.photoOriginalArchive.findMany({ where: { shop: session.shop, id: { in: originalIds } } });
-    originals = Object.fromEntries(archives.map(archive => [archive.id, { available: Boolean(archive.url && !archive.deletedAt), photoCount: archive.photoCount }]));
+    originals = Object.fromEntries(archives.map(archive => [archive.id, { available: Boolean((archive.url || archive.fileId) && !archive.deletedAt), photoCount: archive.photoCount }]));
   } catch (error) {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";

@@ -1,6 +1,6 @@
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
-import { deleteShopifyFiles } from "./shopify-files.server";
+import { originalLocations, originalLocationsQuery } from "./original-locations.server";
 import { originalArchiveIds, originalsDeleteAfter } from "./photo-originals";
 
 type SavedOrder = {
@@ -31,11 +31,12 @@ const completedAt = (order: SavedOrder) => {
 const fields = `id displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
   lineItems(first:100) { nodes { customAttributes { key value } } pageInfo { hasNextPage } }`;
 export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
+  if (!dryRun) throw new Error("Original photo deletion is disabled.");
   const shops = await prisma.photoOriginalArchive.findMany({
     distinct: ["shop"],
     select: { shop: true },
   });
-  const result = { dryRun, shops: shops.length, scanned: 0, unavailableOrders: 0, heldArchives: 0, eligible: 0, deleted: 0, failed: 0 };
+  const result = { dryRun, shops: shops.length, scanned: 0, reachable: 0, changedUrls: 0, unavailableOrders: 0, heldArchives: 0, eligible: 0, deleted: 0, failed: 0 };
   for (const { shop } of shops) {
     try {
       const { admin } = await unauthenticated.admin(shop);
@@ -44,6 +45,19 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
         include: { orders: true },
       });
       result.scanned += archives.length;
+      const before = result.reachable;
+      const urls = await originalLocations(archives.map(a => a.fileId || ""), ids =>
+        admin.graphql(originalLocationsQuery, { variables: { ids } }));
+      for (let i = 0; i < archives.length; i += 5) {
+        await Promise.all(archives.slice(i,i+5).map(async archive => {
+          const url = urls.get(archive.fileId || "");
+          if (!url) return;
+          if (archive.url !== url) result.changedUrls++;
+          const head = await fetch(url, {method:"HEAD",redirect:"error",signal:AbortSignal.timeout(10000)});
+          if (head.ok && head.headers.get("content-length") !== "0") result.reachable++;
+        }));
+      }
+      if (result.reachable - before !== archives.length) throw new Error("Original file missing or unreachable.");
       const byId = new Map(archives.map((archive) => [archive.id, archive]));
       const orders: SavedOrder[] = [];
       let after: string | null = null;
@@ -106,8 +120,6 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
         a.orders.some(link => unavailable.has(canonical(link.orderId)))
       ).map(a => a.id));
       result.heldArchives += held.size;
-      // Never allow a destructive sweep with incomplete shop history.
-      if (!dryRun && unavailable.size) throw new Error("Order history incomplete; deletion blocked.");
       const dates = new Map(orders.map(o => [o.id, completedAt(o)]));
       for (const archive of archives) {
         for (const link of archive.orders) {
@@ -127,57 +139,15 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
         for (const archiveId of ids)
           if (byId.has(archiveId)) {
             const date = completedAt(order);
-            if (dryRun) {
-              const links = byId.get(archiveId)!.orders;
-              if (!links.some(link => canonical(link.orderId) === order.id))
-                links.push({ archiveId, orderId: order.id, completedAt: date });
-              continue;
-            }
-            await prisma.photoOriginalArchiveOrder.upsert({
-              where: { archiveId_orderId: { archiveId, orderId: order.id } },
-              create: { archiveId, orderId: order.id, completedAt: date },
-              update: { completedAt: date },
-            });
+            const links = byId.get(archiveId)!.orders;
+            if (!links.some(link => canonical(link.orderId) === order.id))
+              links.push({ archiveId, orderId: order.id, completedAt: date });
           }
       }
-      const refreshed = dryRun ? archives : await prisma.photoOriginalArchive.findMany({
-        where: { shop },
-        include: { orders: true },
-      });
-      for (const archive of refreshed) {
+      for (const archive of archives) {
         if (held.has(archive.id)) continue;
         const deadline = originalsDeleteAfter(archive);
-        const retryDelete = Boolean(archive.deletedAt && archive.fileId);
-        if (!retryDelete && (archive.deletedAt || !deadline || deadline > now))
-          continue;
-        result.eligible++;
-        if (dryRun) continue;
-        if (!retryDelete) {
-          const claimed = await prisma.photoOriginalArchive.updateMany({
-            where: {
-              id: archive.id,
-              shop,
-              deletedAt: null,
-              lastUsedAt: archive.lastUsedAt,
-            },
-            data: {
-              deletedAt: now,
-              url: null,
-              hash: `${archive.hash}:deleted:${archive.id}`,
-            },
-          });
-          if (!claimed.count) continue;
-        }
-        if (archive.fileId) {
-          const deleted = await deleteShopifyFiles(admin, [archive.fileId]);
-          if (!deleted.includes(archive.fileId))
-            throw new Error("Original file deletion did not complete.");
-        }
-        await prisma.photoOriginalArchive.update({
-          where: { id: archive.id },
-          data: { fileId: null },
-        });
-        result.deleted++;
+        if (deadline && deadline <= now) result.eligible++;
       }
     } catch (error) {
       result.failed++;

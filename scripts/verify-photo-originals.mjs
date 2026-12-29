@@ -123,15 +123,36 @@ console.log(
   "Original byte preservation, hash integrity, ZIP deduplication and safe 30-day retention checks passed.",
 );
 
-async function auditFixture(reply, dryRun = true) {
+const locations = load("app/lib/original-locations.server.ts");
+const fileGid = "gid://shopify/GenericFile/123";
+const current = "https://cdn.shopify.com/new.zip";
+const previous = "https://cdn.shopify.com/old.zip";
+const realFetch = globalThis.fetch;
+const requests = [];
+globalThis.fetch = async (url, init) => {
+  requests.push(url);
+  assert.equal(init.redirect,"error");
+  return url === current ? new Response(new Uint8Array([80,75,3,4])) : new Response(null,{status:404});
+};
+const found = await locations.originalLocations([fileGid], async () => Response.json({data:{nodes:[
+  {id:fileGid,url:current,fileStatus:"READY"},
+  {id:"gid://shopify/GenericFile/777",url:current,fileStatus:"READY"}
+]}}));
+assert.equal(found.size,1);
+assert.equal((await locations.downloadOriginal(previous,async()=>found.get(fileGid))).length,4);
+assert.deepEqual(requests,[previous,current]);
+await assert.rejects(locations.downloadOriginal("https://cdn.shopify.com.invalid/a",async()=> "http://cdn.shopify.com/b"));
+assert.equal(requests.length,2);
+async function auditFixture(reply, dryRun = true, expectedLookups = 1) {
   let writes = 0, lookups = 0;
   const forbidden = () => { writes++; throw Error("Unexpected write"); };
   const shop = "fixture", orderId = "gid://shopify/Order/99";
   const archives = [id, "expired", "held-again"].map((archiveId, i) => ({
-    id: archiveId, shop, lastUsedAt, fileId: "fixture", deletedAt: null,
+    id: archiveId, shop, lastUsedAt, fileId: fileGid, url: current, deletedAt: null,
     orders: i === 1 ? [] : [{ archiveId, orderId: i ? orderId : "99", completedAt }],
   }));
   const admin = { graphql: async (query, { variables }) => {
+    if (variables.ids) return Response.json({data:{nodes:[{id:fileGid,url:current,fileStatus:"READY"}]}});
     if (variables.id) {
       lookups++;
       assert.equal(variables.id, orderId);
@@ -152,16 +173,16 @@ async function auditFixture(reply, dryRun = true) {
     }},
     "../shopify.server": { unauthenticated: { admin: async () => ({admin}) } },
     "./photo-originals": { originalArchiveIds, originalsDeleteAfter },
-    "./shopify-files.server": { deleteShopifyFiles: forbidden }
+    "./original-locations.server": locations
   });
   const result = await cleanupPhotoOriginals(dryRun, new Date("2027-01-01"));
-  assert.equal(lookups, 1);
+  assert.equal(lookups, expectedLookups);
   assert.equal(writes, 0);
   assert.equal(result.deleted, 0);
   return result;
 }
 const missing = { data: { order: null } };
-assert.deepEqual(await auditFixture(missing), { dryRun:true, shops:1, scanned:3,
+assert.deepEqual(await auditFixture(missing), { dryRun:true, shops:1, scanned:3, reachable:3, changedUrls:0,
   heldArchives:2, unavailableOrders:1, eligible:1, failed:0, deleted:0 });
 const restored = await auditFixture({data:{order:{id:"gid://shopify/Order/99",
   displayFulfillmentStatus:"FULFILLED", fulfillments:[], closedAt:completedAt.toISOString(),
@@ -169,8 +190,13 @@ const restored = await auditFixture({data:{order:{id:"gid://shopify/Order/99",
 assert.equal(restored.failed,0);
 assert.equal(restored.heldArchives,0);
 assert.equal(restored.eligible,2);
-for (const [reply, mode] of [[missing,false],[{errors:[{message:"API unavailable"}]},true],[{data:{}},true]]) {
+for (const [reply, mode] of [[{errors:[{message:"API unavailable"}]},true],[{data:{}},true]]) {
   assert.equal((await auditFixture(reply,mode)).failed,1);
 }
+await assert.rejects(auditFixture(missing,false), /deletion is disabled/);
+globalThis.fetch = async () => new Response(null,{status:404});
+assert.equal((await auditFixture(missing,true,0)).failed,1);
+globalThis.fetch = realFetch;
+console.log("Original URL recovery, host checks, live reachability and unconditional deletion guard passed");
 assert.match(fs.readFileSync(".github/workflows/photo-original-retention.yml","utf8"), /run-original-cleanup\.mjs --dry-run'/);
 console.log("Retention fixtures passed: shared holds, recovery, API errors, blocked deletes, no writes.");
