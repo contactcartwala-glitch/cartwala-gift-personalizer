@@ -122,3 +122,55 @@ assert.equal(
 console.log(
   "Original byte preservation, hash integrity, ZIP deduplication and safe 30-day retention checks passed.",
 );
+
+async function auditFixture(reply, dryRun = true) {
+  let writes = 0, lookups = 0;
+  const forbidden = () => { writes++; throw Error("Unexpected write"); };
+  const shop = "fixture", orderId = "gid://shopify/Order/99";
+  const archives = [id, "expired", "held-again"].map((archiveId, i) => ({
+    id: archiveId, shop, lastUsedAt, fileId: "fixture", deletedAt: null,
+    orders: i === 1 ? [] : [{ archiveId, orderId: i ? orderId : "99", completedAt }],
+  }));
+  const admin = { graphql: async (query, { variables }) => {
+    if (variables.id) {
+      lookups++;
+      assert.equal(variables.id, orderId);
+      assert.match(query, /^query CartwalaOriginalRetentionOrder\(/);
+      return { json: async () => reply };
+    }
+    return { json: async () => ({ data: { orders: {
+      nodes: [{ id:"gid://shopify/Order/1", displayFulfillmentStatus:"OPEN",
+        lineItems: { nodes:[{ customAttributes:[{ key:"_Cartwala Original archive 1", value:id }] }], pageInfo:{hasNextPage:false} } }],
+      pageInfo:{hasNextPage:false}
+    } } }) };
+  }};
+  const { cleanupPhotoOriginals } = load("app/lib/photo-original-retention.server.ts", {
+    "../db.server": { default: {
+      photoOriginalArchive: { findMany: async args => args.distinct ? [{shop}] : structuredClone(archives),
+        updateMany: forbidden, update: forbidden },
+      photoOriginalArchiveOrder: { upsert: forbidden }
+    }},
+    "../shopify.server": { unauthenticated: { admin: async () => ({admin}) } },
+    "./photo-originals": { originalArchiveIds, originalsDeleteAfter },
+    "./shopify-files.server": { deleteShopifyFiles: forbidden }
+  });
+  const result = await cleanupPhotoOriginals(dryRun, new Date("2027-01-01"));
+  assert.equal(lookups, 1);
+  assert.equal(writes, 0);
+  assert.equal(result.deleted, 0);
+  return result;
+}
+const missing = { data: { order: null } };
+assert.deepEqual(await auditFixture(missing), { dryRun:true, shops:1, scanned:3,
+  heldArchives:2, unavailableOrders:1, eligible:1, failed:0, deleted:0 });
+const restored = await auditFixture({data:{order:{id:"gid://shopify/Order/99",
+  displayFulfillmentStatus:"FULFILLED", fulfillments:[], closedAt:completedAt.toISOString(),
+  lineItems:{nodes:[],pageInfo:{hasNextPage:false}}}}});
+assert.equal(restored.failed,0);
+assert.equal(restored.heldArchives,0);
+assert.equal(restored.eligible,2);
+for (const [reply, mode] of [[missing,false],[{errors:[{message:"API unavailable"}]},true],[{data:{}},true]]) {
+  assert.equal((await auditFixture(reply,mode)).failed,1);
+}
+assert.match(fs.readFileSync(".github/workflows/photo-original-retention.yml","utf8"), /run-original-cleanup\.mjs --dry-run'/);
+console.log("Retention fixtures passed: shared holds, recovery, API errors, blocked deletes, no writes.");

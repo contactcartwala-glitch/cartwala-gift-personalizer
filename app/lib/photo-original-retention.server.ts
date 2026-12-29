@@ -16,7 +16,7 @@ type SavedOrder = {
 };
 type OriginalOrdersPayload = { errors?: Array<{ message: string }>; data?: {
   orders?: { nodes: SavedOrder[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
-  order?: SavedOrder;
+  order?: SavedOrder | null;
 } };
 const completedAt = (order: SavedOrder) => {
   if (order.cancelledAt) return new Date(order.cancelledAt);
@@ -30,12 +30,12 @@ const completedAt = (order: SavedOrder) => {
 };
 const fields = `id displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
   lineItems(first:100) { nodes { customAttributes { key value } } pageInfo { hasNextPage } }`;
-export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
+export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
   const shops = await prisma.photoOriginalArchive.findMany({
     distinct: ["shop"],
     select: { shop: true },
   });
-  const result = { shops: shops.length, eligible: 0, deleted: 0, failed: 0 };
+  const result = { dryRun, shops: shops.length, scanned: 0, unavailableOrders: 0, heldArchives: 0, eligible: 0, deleted: 0, failed: 0 };
   for (const { shop } of shops) {
     try {
       const { admin } = await unauthenticated.admin(shop);
@@ -43,6 +43,7 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
         where: { shop, deletedAt: null },
         include: { orders: true },
       });
+      result.scanned += archives.length;
       const byId = new Map(archives.map((archive) => [archive.id, archive]));
       const orders: SavedOrder[] = [];
       let after: string | null = null;
@@ -71,25 +72,47 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
           ? json.data.orders.pageInfo.endCursor
           : null;
       } while (after);
+      const canonical = (id: string) => /^\d+$/.test(id) ? "gid://shopify/Order/" + id : id;
+      const unavailable = new Set<string>();
       const seenOrders = new Set(orders.map((order) => order.id));
       const linkedIds = [
         ...new Set(
           archives.flatMap((archive) =>
-            archive.orders.map((order) => order.orderId),
+            archive.orders.map((order) => canonical(order.orderId)),
           ),
         ),
       ];
       for (const id of linkedIds.filter((id) => !seenOrders.has(id))) {
+        if (!/^gid:\/\/shopify\/Order\/\d+$/.test(id)) {
+          unavailable.add(id);
+          continue;
+        }
         const response: Response = await admin.graphql(
           `query CartwalaOriginalRetentionOrder($id: ID!) { order(id:$id) { ${fields} } }`,
           { variables: { id } },
         );
         const json: OriginalOrdersPayload = await response.json();
-        if (json.errors?.length || !json.data?.order)
-          throw new Error(
-            "A linked order could not be checked. No originals will be deleted for this shop.",
-          );
+        if (json.errors?.length || !json.data || json.data.order === undefined)
+          throw new Error("Linked order API failure; originals retained.");
+        if (json.data.order === null) {
+          unavailable.add(id);
+          continue;
+        }
+        if (json.data.order.id !== id) throw new Error("Unexpected linked order.");
         orders.push(json.data.order);
+      }
+      result.unavailableOrders += unavailable.size;
+      const held = new Set(archives.filter(a =>
+        a.orders.some(link => unavailable.has(canonical(link.orderId)))
+      ).map(a => a.id));
+      result.heldArchives += held.size;
+      // Never allow a destructive sweep with incomplete shop history.
+      if (!dryRun && unavailable.size) throw new Error("Order history incomplete; deletion blocked.");
+      const dates = new Map(orders.map(o => [o.id, completedAt(o)]));
+      for (const archive of archives) {
+        for (const link of archive.orders) {
+          link.completedAt = dates.get(canonical(link.orderId)) ?? null;
+        }
       }
       for (const order of orders) {
         if (order.lineItems.pageInfo.hasNextPage)
@@ -104,6 +127,12 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
         for (const archiveId of ids)
           if (byId.has(archiveId)) {
             const date = completedAt(order);
+            if (dryRun) {
+              const links = byId.get(archiveId)!.orders;
+              if (!links.some(link => canonical(link.orderId) === order.id))
+                links.push({ archiveId, orderId: order.id, completedAt: date });
+              continue;
+            }
             await prisma.photoOriginalArchiveOrder.upsert({
               where: { archiveId_orderId: { archiveId, orderId: order.id } },
               create: { archiveId, orderId: order.id, completedAt: date },
@@ -111,11 +140,12 @@ export async function cleanupPhotoOriginals(dryRun = false, now = new Date()) {
             });
           }
       }
-      const refreshed = await prisma.photoOriginalArchive.findMany({
+      const refreshed = dryRun ? archives : await prisma.photoOriginalArchive.findMany({
         where: { shop },
         include: { orders: true },
       });
       for (const archive of refreshed) {
+        if (held.has(archive.id)) continue;
         const deadline = originalsDeleteAfter(archive);
         const retryDelete = Boolean(archive.deletedAt && archive.fileId);
         if (!retryDelete && (archive.deletedAt || !deadline || deadline > now))
