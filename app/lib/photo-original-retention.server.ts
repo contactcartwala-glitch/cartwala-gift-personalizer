@@ -1,6 +1,6 @@
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
-import { originalLocations, originalLocationsQuery } from "./original-locations.server";
+import { repairLocation, originalLocations, originalLocationsQuery } from "./original-locations.server";
 import { originalArchiveIds, originalsDeleteAfter } from "./photo-originals";
 
 type SavedOrder = {
@@ -30,13 +30,13 @@ const completedAt = (order: SavedOrder) => {
 };
 const fields = `id displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
   lineItems(first:100) { nodes { customAttributes { key value } } pageInfo { hasNextPage } }`;
-export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
+export async function cleanupPhotoOriginals(dryRun = true, now = new Date(), repairLinks = false) {
   if (!dryRun) throw new Error("Original photo deletion is disabled.");
   const shops = await prisma.photoOriginalArchive.findMany({
     distinct: ["shop"],
     select: { shop: true },
   });
-  const result = { dryRun, shops: shops.length, scanned: 0, reachable: 0, changedUrls: 0, unavailableOrders: 0, heldArchives: 0, eligible: 0, deleted: 0, failed: 0 };
+  const result = { dryRun: !repairLinks, ...(repairLinks ? {repairs: [] as Array<{bytes:number; photos:number}>, repairFailures:0} : {}), shops: shops.length, scanned: 0, reachable: 0, changedUrls: 0, unavailableOrders: 0, heldArchives: 0, eligible: 0, deleted: 0, failed: 0 };
   for (const { shop } of shops) {
     try {
       const { admin } = await unauthenticated.admin(shop);
@@ -48,15 +48,31 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date()) {
       const before = result.reachable;
       const urls = await originalLocations(archives.map(a => a.fileId || ""), ids =>
         admin.graphql(originalLocationsQuery, { variables: { ids } }));
+      const pending: typeof archives = [];
       for (let i = 0; i < archives.length; i += 5) {
         await Promise.all(archives.slice(i,i+5).map(async archive => {
           const url = urls.get(archive.fileId || "");
           if (!url) return;
-          if (archive.url !== url) result.changedUrls++;
+          if (archive.url !== url) {
+            result.changedUrls++;
+            if (repairLinks && shop === "0k9icg-ns.myshopify.com") pending.push(archive);
+          }
           const head = await fetch(url, {method:"HEAD",redirect:"error",signal:AbortSignal.timeout(10000)});
           if (head.ok && head.headers.get("content-length") !== "0") result.reachable++;
         }));
       }
+      for (const row of pending) {
+        try {
+          const verified = await repairLocation(row, urls.get(row.fileId!)!,
+            args => prisma.photoOriginalArchive.updateMany(args));
+          result.repairs!.push(verified);
+        } catch (error) {
+          result.repairFailures = (result.repairFailures ?? 0) + 1;
+          const reason = error instanceof Error ? error.message : "";
+          console.error("Original link kept:", /^(ZIP size mismatch|Photo count mismatch|ZIP digest mismatch|Archive changed during verification)$/.test(reason) ? reason : "verification unavailable");
+        }
+      }
+      if (result.repairFailures) throw new Error("Some original links were not repaired.");
       if (result.reachable - before !== archives.length) throw new Error("Original file missing or unreachable.");
       const byId = new Map(archives.map((archive) => [archive.id, archive]));
       const orders: SavedOrder[] = [];

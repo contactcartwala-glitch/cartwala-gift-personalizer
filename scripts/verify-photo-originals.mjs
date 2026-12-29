@@ -123,7 +123,9 @@ console.log(
   "Original byte preservation, hash integrity, ZIP deduplication and safe 30-day retention checks passed.",
 );
 
-const locations = load("app/lib/original-locations.server.ts");
+const locations = load("app/lib/original-locations.server.ts", {
+  "node:crypto": crypto, "./photo-original-zip.server": {readOriginalArchive}
+});
 const fileGid = "gid://shopify/GenericFile/123";
 const current = "https://cdn.shopify.com/new.zip";
 const previous = "https://cdn.shopify.com/old.zip";
@@ -196,7 +198,23 @@ for (const [reply, mode] of [[{errors:[{message:"API unavailable"}]},true],[{dat
 await assert.rejects(auditFixture(missing,false), /deletion is disabled/);
 globalThis.fetch = async () => new Response(null,{status:404});
 assert.equal((await auditFixture(missing,true,0)).failed,1);
+globalThis.fetch = async () => new Response(archive);
+const fixtureRow = {id, shop:"0k9icg-ns.myshopify.com", fileId:fileGid, url:previous,
+  byteSize:archive.length, photoCount:1, hash:crypto.createHash("sha256").update(archive).digest("hex")};
+let writes = 0;
+const save = async args => {
+  assert.deepEqual(args.data, {url:current});
+  assert.deepEqual(args.where, {id,shop:fixtureRow.shop,fileId:fileGid,url:previous,hash:fixtureRow.hash,deletedAt:null});
+  writes++;
+  return {count:1};
+};
+assert.deepEqual(await locations.repairLocation(fixtureRow,current,save), {bytes:archive.length, photos:1});
+for (const patch of [{photoCount:2},{hash:"wrong"},{byteSize:1},{shop:"another"}])
+  await assert.rejects(locations.repairLocation({...fixtureRow,...patch},current,save));
+await assert.rejects(locations.repairLocation(fixtureRow,current,async()=>({count:0})));
+assert.equal(writes,1);
 globalThis.fetch = realFetch;
+console.log("Verified original ZIP repair, integrity, shop isolation and concurrent changes passed.");
 console.log("Original URL recovery, host checks, live reachability and unconditional deletion guard passed");
 assert.match(fs.readFileSync(".github/workflows/photo-original-retention.yml","utf8"), /run-original-cleanup\.mjs --dry-run'/);
 console.log("Retention fixtures passed: shared holds, recovery, API errors, blocked deletes, no writes.");

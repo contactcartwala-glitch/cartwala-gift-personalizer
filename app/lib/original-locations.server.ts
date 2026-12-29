@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readOriginalArchive } from "./photo-original-zip.server";
 // Resolve only file IDs saved on this shop's authorized archive rows.
 type Lookup = (ids: string[]) => Promise<Response>;
 export function trustedLocation(url?: string | null): url is string {
@@ -45,4 +47,23 @@ export async function downloadOriginal(saved: string | null, refresh: () => Prom
   const bytes = await read(saved) ?? await read(await refresh());
   if (!bytes) throw new Error("Original ZIP unavailable. Please retry.");
   return bytes;
+}
+
+type Archive = { id: string; shop: string; fileId: string | null; url: string | null;
+  byteSize: number; photoCount: number; hash: string };
+export async function repairLocation(row: Archive, url: string,
+  save: (args: {where: {id:string; shop:string; fileId:string; url:string|null; deletedAt:null; hash:string};
+    data: {url:string}}) => Promise<{count:number}>) {
+  if (!row.fileId || !trustedLocation(url) || row.shop !== "0k9icg-ns.myshopify.com")
+    throw new Error("Invalid repair source");
+  const bytes = await downloadOriginal(url, async () => url);
+  if (bytes.length !== row.byteSize) throw new Error("ZIP size mismatch");
+  const { originals } = readOriginalArchive(bytes);
+  if (originals.length !== row.photoCount) throw new Error("Photo count mismatch");
+  if (createHash("sha256").update(bytes).digest("hex") !== row.hash)
+    throw new Error("ZIP digest mismatch");
+  const update = await save({where:{id:row.id,shop:row.shop,fileId:row.fileId,
+    deletedAt:null,url:row.url,hash:row.hash},data:{url}});
+  if (update.count !== 1) throw new Error("Archive changed during verification");
+  return {bytes:bytes.length, photos:originals.length};
 }
