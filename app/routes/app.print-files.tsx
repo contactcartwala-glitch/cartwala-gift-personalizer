@@ -185,7 +185,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";
   }
-  let history: Array<{line:string;title:string;qty:number;width:number;height:number;parts:number;artwork:number;originals:number;attrs:Record<string,string>}>=[];
+  let history: Array<{layered:boolean;line:string;title:string;qty:number;width:number;height:number;parts:number;artwork:number;originals:number;attrs:Record<string,string>}>=[];
   let savedParts: number[] = [];
   if (orderQuery && !loadError && !payload?.data?.orders?.nodes?.length) {
     try {
@@ -859,7 +859,15 @@ export default function PrintFilesPage() {
       return sendChecked(new Blob([new Uint8Array(bytes)],{type:"application/zip"}),name+"-Print.zip","glossy");
     }
     const {savedArtwork}=await import("../lib/saved-print.client");
-    const data=await savedArtwork(kind==="originals"?row.originals:row.artwork,row.width,row.height,kind,part);
+    let generated:Blob|undefined;
+    if(row.layered && kind!=="originals"){
+      const item:PrintItem={orderId:"",orderName:savedNumber,createdAt:"",financialStatus:null,
+        lineItemId:row.line,productTitle:row.title,quantity:row.qty,config:null,
+        attributes:Object.entries(row.attrs).map(([key,value])=>({key,value}))};
+      const print=await buildPrint(item,false);
+      generated=await printPngWithDpi(await canvasBlob(print.composite));
+    }
+    const data=await savedArtwork(generated?1:kind==="originals"?row.originals:row.artwork,row.width,row.height,kind,generated?async()=>new Response(generated):part);
     return sendChecked(new Blob([new Uint8Array(data)],{type:kind==="pdf"?"application/pdf":"application/zip"}),
       name+(kind==="pdf"?"-13x19.pdf":kind==="zip"?"-Print.zip":"-Originals.zip"),kind==="zip"?"glossy":kind);
   };
@@ -965,7 +973,7 @@ export default function PrintFilesPage() {
             {row.artwork>0 && !row.width && <p>Artwork placed at 300 DPI. Confirm dimensions before printing.</p>}
             <div>{(["zip","pdf","originals"] as const).map(k=>{
               if(k==="originals" && savedParts.length)return null;
-              const ok=k==="originals"?row.originals:row.parts||row.artwork;
+              const ok=k==="originals"?row.originals:row.parts||row.artwork||row.layered;
               return <button type="button" key={k} disabled={!ok || Boolean(working)} style={{padding:12,marginRight:8}}
                 onClick={()=>run(k,()=>historicalDownload(row,k))}>{k==="zip"?"Print ZIP":k==="pdf"?"13 × 19 PDF":"Original Photos ZIP"}{ok?"":" (source missing)"}</button>
             })}</div>

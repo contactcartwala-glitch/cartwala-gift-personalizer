@@ -3,7 +3,7 @@ import { CARTWALA_SHOP, isCartwalaPhotoPrint, polaroidZipUrls } from "./polaroid
 type Pair = {key:string;value:string};
 export type SavedLine = { id:string; title:string; currentQuantity:number; product:{id:string}|null; customAttributes:Pair[] };
 export function selectAssets(line:SavedLine) {
-  const keys = /^(_tib_design_link_\d+|_Album print \d+-.*|Album print pages|Album size|_Cartwala Signature Day Design|Print files \d+|Number of prints|Print size|Border|Print style|_Cartwala Original archive \d+|Uploaded Photo|_?Upload your photo|_Cartwala Original photo-frame-main|_Cartwala Source photo-1|Original photo|_?\d+|_1 MASK|_Upload Photo \d+|_Cartwala Print (Width|Height))$/i;
+  const keys = /^(_Cartwala Design JSON|_tib_design_link_\d+|_Album print \d+-.*|Album print pages|Album size|_Cartwala Signature Day Design|Print files \d+|Number of prints|Print size|Border|Print style|_Cartwala Original archive \d+|Uploaded Photo|_?Upload your photo|_Cartwala Original photo-frame-main|_Cartwala Source photo-1|Original photo|_?\d+|_1 MASK|_Upload Photo \d+|_Cartwala Print (Width|Height))$/i;
   return {id:line.id,title:line.title,currentQuantity:line.currentQuantity,product:line.product,
     customAttributes:line.customAttributes.filter(a=>keys.test(a.key))};
 }
@@ -45,8 +45,16 @@ export async function savedLines(shop:string, number:string) {
     }
     if(!artwork.every(assetAllowed))artwork=[];
     if(!originals.every(assetAllowed))originals=[];
-    rows.push({title:line.title,line:line.id,qty:line.currentQuantity,originals,artwork,width,height,parts,
-      attrs:parts.length?Object.fromEntries(Object.entries(attrs).filter(([k])=>/^(Print files \d+|Print style|Print size|Number of prints|Border)$/.test(k))):{}});
+    let layered=false;
+    if(attrs["_Cartwala Design JSON"] && originals.length){
+      try{
+        const layout=JSON.parse(attrs["_Cartwala Design JSON"]);
+        layered=layout?.v===1 && Array.isArray(layout.p) && layout.p.length>0 && Array.isArray(layout.t) &&
+          layout.p.every((p:{l:string;i:string})=>[attrs["_Cartwala Source "+p.i],attrs["_"+p.l],attrs[p.l]].some(s=>s&&assetAllowed(s)));
+      }catch{layered=false;}
+    }
+    rows.push({layered,title:line.title,line:line.id,qty:line.currentQuantity,originals,artwork,width,height,parts,
+      attrs:layered?attrs:parts.length?Object.fromEntries(Object.entries(attrs).filter(([k])=>/^(Print files \d+|Print style|Print size|Number of prints|Border)$/.test(k))):{}});
   }
   return rows;
 }
