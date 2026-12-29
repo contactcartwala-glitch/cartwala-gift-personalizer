@@ -95,3 +95,12 @@ model OriginalArchiveIndex {
   @@id([shop, orderId])
   @@unique([shop, number])
 }
+
+model SavedPrintOrder {
+  shop String
+  orderId String
+  number String
+  lines Json
+  @@id([shop,orderId])
+  @@unique([shop,number])
+}

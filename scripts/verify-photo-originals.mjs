@@ -175,7 +175,7 @@ async function auditFixture(reply, dryRun = true, expectedLookups = 1) {
     }},
     "../shopify.server": { unauthenticated: { admin: async () => ({admin}) } },
     "./photo-originals": { originalArchiveIds, originalsDeleteAfter },
-    "./original-locations.server": locations
+    "./saved-print.server": {selectAssets: l=>l}, "./original-locations.server": locations
   });
   const result = await cleanupPhotoOriginals(dryRun, new Date("2027-01-01"));
   assert.equal(lookups, expectedLookups);
@@ -238,3 +238,13 @@ assert.deepEqual(await indexedOriginals(archiveShop,"1235"),[]);
 incompleteIndex = true;
 await assert.rejects(indexedOriginals(archiveShop,"1234"),/incomplete/);
 console.log("Historical original archive isolation, order, and missing-link checks passed.");
+
+const saved = load("app/lib/saved-print.server.ts",{
+  "../db.server":{default:{}},
+  "./polaroid-print-layout":load("app/lib/polaroid-print-layout.ts")
+});
+assert.equal(saved.assetAllowed("https://cdn.shopify.com/s/files/1/0803/7931/4361/uploads/print.zip"),true);
+assert.equal(saved.assetAllowed("https://example.com/print.zip"),false);
+assert.deepEqual(await saved.savedLines("other","1029"),[]);
+assert.deepEqual(saved.selectAssets({customAttributes:[{key:"_Personalised Preview",value:"test"}]}).customAttributes,[]);
+console.log("Saved print file host, shop and preview exclusion checks passed");

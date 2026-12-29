@@ -1,3 +1,4 @@
+import { savedLines } from "../lib/saved-print.server";
 import { indexedOriginals } from "../lib/archive-index.server";
 /* eslint-disable @typescript-eslint/no-explicit-any, no-empty -- Shopify GraphQL and ag-psd payloads are runtime-normalized below. */
 import { useMemo, useState } from "react";
@@ -184,13 +185,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     console.error("Original photo lookup failed", error);
     loadError = "Original photos could not be loaded. Print downloads are still available.";
   }
+  let history: Array<{line:string;title:string;qty:number;width:number;height:number;parts:number;artwork:number;originals:number;attrs:Record<string,string>}>=[];
   let savedParts: number[] = [];
   if (orderQuery && !loadError && !payload?.data?.orders?.nodes?.length) {
     try {
+      history=(await savedLines(session.shop,orderNumber.replace(/^#/,""))).map(r=>({...r,parts:r.parts.length,artwork:r.artwork.length,originals:r.originals.length}));
       savedParts = (await indexedOriginals(session.shop, orderNumber.replace(/^#/, ""))).map(r => r.photoCount);
     } catch { loadError = "Archived originals could not be verified."; }
   }
-  return { savedParts, items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
+  return { history, savedParts, items, spiralOrders: [...spiralOrders.values()], signatureOrders: uniqueSignatureOrders, designs, originals, loadError, orderNumber };
 };
 // Shopify file properties can be serialized [thumbnail, original] pairs.
 // Preserve other JSON properties (especially the saved layer layout).
@@ -747,7 +750,7 @@ async function downloadPsd(item: PrintItem) {
   );
 }
 export default function PrintFilesPage() {
-  const { savedParts, items, spiralOrders, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
+  const { history, savedParts, items, spiralOrders, signatureOrders, designs, originals, loadError, orderNumber } = useLoaderData<typeof loader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [receipt, setReceipt] = useState({search:"", text:""});
   const sendChecked = async (blob: Blob, filename: string, kind: "originals" | "spiral" | "glossy" | "pdf") => {
@@ -839,6 +842,27 @@ export default function PrintFilesPage() {
       await sendChecked(new Blob([new Uint8Array(bytes)], {type:"application/zip"}),filename+"-photos-and-13x19-sheets-300dpi.zip","glossy");
     }
   };
+  const savedNumber=orderNumber.replace(/^#/,"");
+  const historicalDownload=async (row:typeof history[number],kind:"pdf"|"zip"|"originals")=>{
+    const part=(i:number)=>fetch("/app/saved-print?"+new URLSearchParams({number:savedNumber,line:row.line,
+      kind:kind==="originals"?"originals":row.parts?"parts":"artwork",part:String(i)}));
+    const name=savedNumber+"-"+safeFile(row.title)+"-"+(history.indexOf(row)+1);
+    if(row.parts && kind!=="originals"){
+      const {buildPolaroidPrintExport}=await import("../lib/polaroid-print-export.client");
+      const bytes=await buildPolaroidPrintExport(row.attrs,row.qty,setAlbumProgress,part);
+      if(kind==="pdf"){
+        const {unzipSync}=await import("fflate");
+        const pdf=unzipSync(bytes,{filter:e=>e.name==="sheets/13x19-300dpi.pdf"})["sheets/13x19-300dpi.pdf"];
+        if(!pdf)throw Error("Missing sheet PDF.");
+        return sendChecked(new Blob([new Uint8Array(pdf)],{type:"application/pdf"}),name+"-13x19.pdf","pdf");
+      }
+      return sendChecked(new Blob([new Uint8Array(bytes)],{type:"application/zip"}),name+"-Print.zip","glossy");
+    }
+    const {savedArtwork}=await import("../lib/saved-print.client");
+    const data=await savedArtwork(kind==="originals"?row.originals:row.artwork,row.width,row.height,kind,part);
+    return sendChecked(new Blob([new Uint8Array(data)],{type:kind==="pdf"?"application/pdf":"application/zip"}),
+      name+(kind==="pdf"?"-13x19.pdf":kind==="zip"?"-Print.zip":"-Originals.zip"),kind==="zip"?"glossy":kind);
+  };
   const downloadAlbum = async (item: PrintItem, format: "zip" | "pdf") => {
     const attributes = attrMap(item.attributes), pages = albumPrintPages(attributes);
     const problem = albumPrintProblem(pages, attributes);
@@ -927,9 +951,26 @@ export default function PrintFilesPage() {
           editable text as separate layers.
         </s-paragraph>
       </s-section>
-      {savedParts.length ? (
-        <s-section heading={`#${orderNumber.replace(/^#/, "")} · Saved original photos`}>
+      {savedParts.length || history.length ? (
+        <s-section heading={`#${orderNumber.replace(/^#/, "")} · Saved files`}>
           <s-paragraph>Archive only. Check current payment and fulfillment in Shopify Orders.</s-paragraph>
+          {savedParts.length>0 && <button type="button" style={{padding:12,marginRight:8}} disabled={Boolean(working)}
+            onClick={()=>run("all",async()=>{
+              const r=await fetch("/app/original-files?archiveNumber="+savedNumber+"&part=all");
+              if(!r.ok)throw Error("Original archives could not be verified.");
+              await sendChecked(await r.blob(),savedNumber+"-Original-Photos.zip","originals");
+            })}>Original Photos ZIP</button>}
+          {history.map(row=><div key={row.line} style={{padding:"12px 0"}}>
+            <strong>{row.title}</strong>
+            {row.artwork>0 && !row.width && <p>Artwork placed at 300 DPI. Confirm dimensions before printing.</p>}
+            <div>{(["zip","pdf","originals"] as const).map(k=>{
+              if(k==="originals" && savedParts.length)return null;
+              const ok=k==="originals"?row.originals:row.parts||row.artwork;
+              return <button type="button" key={k} disabled={!ok || Boolean(working)} style={{padding:12,marginRight:8}}
+                onClick={()=>run(k,()=>historicalDownload(row,k))}>{k==="zip"?"Print ZIP":k==="pdf"?"13 × 19 PDF":"Original Photos ZIP"}{ok?"":" (source missing)"}</button>
+            })}</div>
+          </div>)}
+          {albumProgress && <p>{albumProgress}</p>}
           {savedParts.map((count,i) => <button type="button" key={i} disabled={Boolean(working)}
             style={{padding:12,marginRight:8}} onClick={()=>run("saved-"+i,async()=>{
               const number=orderNumber.replace(/^#/,"");

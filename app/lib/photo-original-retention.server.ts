@@ -1,3 +1,4 @@
+import { selectAssets, type SavedLine } from "./saved-print.server";
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
 import { repairLocation, originalLocations, originalLocationsQuery } from "./original-locations.server";
@@ -11,7 +12,7 @@ type SavedOrder = {
   cancelledAt: string | null;
   fulfillments: Array<{ createdAt: string; status: string }>;
   lineItems: {
-    nodes: Array<{ customAttributes: Array<{ key: string; value: string }> }>;
+    nodes: SavedLine[];
     pageInfo: { hasNextPage: boolean };
   };
 };
@@ -30,7 +31,7 @@ const completedAt = (order: SavedOrder) => {
   return latest.length ? new Date(Math.max(...latest)) : null;
 };
 const fields = `id name displayFulfillmentStatus closedAt cancelledAt fulfillments { createdAt status }
-  lineItems(first:100) { nodes { customAttributes { key value } } pageInfo { hasNextPage } }`;
+  lineItems(first:100) { nodes { id title currentQuantity product { id } customAttributes { key value } } pageInfo { hasNextPage } }`;
 export async function cleanupPhotoOriginals(dryRun = true, now = new Date(), repairLinks = false) {
   if (!dryRun) throw new Error("Original photo deletion is disabled.");
   const shops = await prisma.photoOriginalArchive.findMany({
@@ -146,6 +147,14 @@ export async function cleanupPhotoOriginals(dryRun = true, now = new Date(), rep
       for (const order of orders) {
         if (order.lineItems.pageInfo.hasNextPage)
           throw new Error("Order items are incomplete; originals retained.");
+        if(repairLinks && shop==="0k9icg-ns.myshopify.com" && /^#\d+$/.test(order.name)){
+          const lines = order.cancelledAt ? [] : order.lineItems.nodes.filter(l=>l.currentQuantity>0).map(selectAssets).filter(l=>l.customAttributes.length);
+          if(lines.length) await prisma.savedPrintOrder.upsert({
+            where:{shop_orderId:{shop,orderId:order.id}},
+            create:{shop,orderId:order.id,number:order.name.slice(1),lines},update:{lines}
+          });
+          else await prisma.savedPrintOrder.updateMany({where:{shop,orderId:order.id},data:{lines:[]}});
+        }
         const ids = [
           ...new Set(
             order.lineItems.nodes.flatMap((line) =>

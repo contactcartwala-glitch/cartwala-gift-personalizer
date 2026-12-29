@@ -16,12 +16,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const number = query.get("archiveNumber");
     if (number !== null) {
       const part = query.get("part") || "";
-      if (!/^[1-9]\d{0,3}$/.test(part)) throw new Error("Invalid archive part.");
+      if (part!=="all" && !/^[1-9]\d{0,3}$/.test(part)) throw new Error("Invalid archive part.");
       const scopes = await admin.graphql("query ArchiveAccess { currentAppInstallation { accessScopes { handle } } }");
       const access = await scopes.json() as {data?:{currentAppInstallation?:{accessScopes?:Array<{handle:string}>}}};
       if (!access.data?.currentAppInstallation?.accessScopes?.some(s=>["read_orders","write_orders"].includes(s.handle)))
         throw new Error("Order access required.");
-      const row = (await indexedOriginals(session.shop,number))[Number(part)-1];
+      const rows=await indexedOriginals(session.shop,number);
+      if(!rows.length)throw Error("No saved archives.");
+      const verified:Uint8Array[]=[];
+      for(const row of part==="all"?rows:[rows[Number(part)-1]]) {
       if (!row?.fileId) throw new Error("Saved archive unavailable.");
       const bytes = await downloadOriginal(row.url, async () => {
         const urls = await originalLocations([row.fileId!], ids=>admin.graphql(originalLocationsQuery,{variables:{ids}}));
@@ -30,7 +33,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       if (bytes.length !== row.byteSize || createHash("sha256").update(bytes).digest("hex") !== row.hash ||
           readOriginalArchive(bytes).originals.length !== row.photoCount)
         throw new Error("Saved archive verification failed.");
-      return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/zip",
+      verified.push(bytes);
+      }
+      const combined=part==="all"?mergeOriginalArchives(verified):verified[0];
+      return new Response(new Uint8Array(combined),{headers:{"Content-Type":"application/zip",
         "Content-Disposition":'attachment; filename="'+number+'-Originals-'+part+'.zip"',
         "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
     }
