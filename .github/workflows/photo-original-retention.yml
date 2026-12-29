@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Remove originals 30 days after order completion
+      - name: Audit 30-day retention without deleting any originals
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: flyctl ssh console -a cartwala-gift-personalizer -C 'node /app/scripts/run-original-cleanup.mjs'
+        run: flyctl ssh console -a cartwala-gift-personalizer -C 'node /app/scripts/run-original-cleanup.mjs --dry-run'
