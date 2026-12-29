@@ -55,6 +55,70 @@ async function run(){
   check('syntax '+file,()=>assert.equal(r.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0));
  }
  const s=fs.readFileSync(path.join(p,F),'utf8');check('same existing checkout unaffected, exact staff paths',()=>{assert(s.includes('isSheetPrint ? <>'));assert(s.includes('/app/spiral-export'));assert(s.includes('/app/print-zip-asset?'));assert(s.includes('Download Photos + 13 × 19 Sheets (ZIP)'));assert(s.includes('Download Originals ZIP'));});
+ // Exercise the staff route with synthetic order data only.
+ const book='11111111-1111-4111-8111-111111111111';
+ const row={id:I,currentQuantity:1,product:{id:'gid://shopify/Product/15688706523321'},
+   variant:{id:'gid://shopify/ProductVariant/123'},customAttributes:[{key:'_SpiralBook',value:book}]};
+ const record={id:O,createdAt:'2026-01-01T00:00:00Z',cartToken:'test-cart',cancelledAt:null,
+   lineItems:{pageInfo:{hasNextPage:false},nodes:[row]}};
+ const {action}=comp('app/routes/app.spiral-export.ts',{
+   '../lib/spiral-export-enabled.server':{spiralExportsEnabled:()=>true},
+   '../lib/spiral-signature.server':{spiralShop:L.CARTWALA_SHOP,signSpiralBody:()=>'test-only'},
+   '../shopify.server':{authenticate:{admin:async()=>({session:{shop:L.CARTWALA_SHOP},
+     admin:{graphql:async()=>({json:async()=>({data:{shop:{myshopifyDomain:L.CARTWALA_SHOP},order:record}})})}})}}
+ });
+ const requestExport=format=>action({request:new Request('https://app.test/app/spiral-export',{
+   method:'POST',body:new URLSearchParams({order:O,line:I,format})})});
+ try {
+   for(const format of ['print','originals','pdf']) await acheck('Spiral staff download '+format,async()=>{
+     const type=format==='pdf'?'application/pdf':'application/zip';
+     global.fetch=async(url,opts)=>{
+       const body=JSON.parse(opts.body);
+       assert.deepEqual([body.order,body.line,body.book,body.format],[O,I,book,format]);
+       return new Response('fixture',{headers:{'content-type':type}});
+     };
+     const res=await requestExport(format);
+     assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),type);
+     assert.match(res.headers.get('content-disposition'),/attachment/);
+     assert.equal(await res.text(),'fixture');
+   });
+   global.fetch=async()=>new Response('error',{headers:{'content-type':'text/html'}});
+   await acheck('Spiral rejects non-PDF responses',async()=>assert.equal((await requestExport('pdf')).status,502));
+   row.currentQuantity=0;
+   await acheck('Spiral rejects removed lines',async()=>assert.equal((await requestExport('print')).status,404));
+ } finally {global.fetch=oldFetch}
+ const {PDFDocument}=require('pdf-lib');
+ const {zipSync}=require('fflate');
+ // Execute the same browser-side download checks used on Print Files.
+ const start=s.indexOf('const sendChecked ='),end=s.indexOf('const [working,',start);
+ assert(start>=0 && end>start);
+ const js=ts.transpileModule(s.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+ let downloads=0,receipt='';
+ const verify=new Function('require','downloadBlob','setReceipt','searchParams',js+'\nreturn sendChecked;')(
+   require,()=>{downloads++},r=>{receipt=r.text},new URLSearchParams());
+ const doc=await PDFDocument.create();doc.addPage([936,1368]);doc.addPage([936,1368]);
+ const pdf=await doc.save();
+ const zip=entries=>new Blob([zipSync(entries)]);
+ for(const kind of ['spiral','glossy']) await acheck(kind+' print ZIP has a checked 13x19 PDF',async()=>{
+   const target=kind==='spiral'?'book-01/13x19-duplex.pdf':'sheets/13x19-300dpi.pdf';
+   await verify(zip({[target]:pdf}),'sample.zip',kind);
+   assert.match(receipt,/2 PDF pages at 13 × 19/);
+   await assert.rejects(verify(zip({'wrong.txt':new Uint8Array([1])}),'missing.zip',kind));
+ });
+ await acheck('original images and standalone PDF',async()=>{
+   await verify(zip({'photo.jpg':new Uint8Array([1])}),'photos.zip','originals');
+   assert.match(receipt,/1 images/);await verify(new Blob([pdf]),'print.pdf','pdf');
+   assert.equal(downloads,4);
+ });
+ await acheck('reject an incorrect final page before download',async()=>{
+   doc.addPage([612,792]);
+   await assert.rejects(verify(new Blob([await doc.save()]),'wrong.pdf','pdf'));
+   assert.equal(downloads,4);
+ });
+ check('all staff export actions remain available',()=>{
+   for(const label of ['Download 13 × 19 PDF','Original Photos ZIP','Print ZIP','13 × 19 PDF','Download Originals ZIP'])assert(s.includes(label),label);
+   assert(s.includes('spiralOrders.map') && s.includes('downloadPolaroid(item,true)'));
+ });
  console.log('TOTAL',passed,'checks passed; local synthetic only; not deployed');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
