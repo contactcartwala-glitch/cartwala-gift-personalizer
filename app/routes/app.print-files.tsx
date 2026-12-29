@@ -107,6 +107,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
   const items: PrintItem[] = [];
   const spiralOrders = new Map<string, {order:string;line:string;name:string}>();
+  // Keep these Cartwala test shirts searchable without hiding other lines in mixed orders.
+  const searchOnlyShirts = new Set(["#1044", "#1043", "#1041"]);
   const signatureOrders: Array<{ orderName: string; createdAt: string; financialStatus: string;
     productTitle: string; designId: string }> = [];
   for (const order of payload?.data?.orders?.nodes || [])
@@ -123,6 +125,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       const exactPhotoPrint = exactCartwalaShop && !order.cancelledAt && line.currentQuantity > 0 &&
         isCartwalaPhotoPrint(Object.fromEntries(attributes.map(({key,value}) => [key,value])),line.product?.id);
       const signatureId = attributes.find((a) => a.key === DESIGN_ATTRIBUTE)?.value;
+      if (signatureId && exactCartwalaShop && searchOnlyShirts.has(order.name) &&
+          orderQuery !== "name:" + order.name) continue;
       if (signatureId) signatureOrders.push({ orderName: order.name, createdAt: order.createdAt,
         financialStatus: order.displayFinancialStatus || "UNKNOWN", productTitle: line.title || line.name,
         designId: signatureId });
@@ -928,9 +932,8 @@ export default function PrintFilesPage() {
           })}
         </s-section>)}
       {loadError && <s-section heading="Print Files needs attention"><s-paragraph>{loadError}</s-paragraph></s-section>}
-      <s-section heading="Signature Day T-shirts">
-        {signatureOrders.length === 0 ? <s-paragraph>No Signature Day orders yet.</s-paragraph> :
-          signatureOrders.map((order) => {
+      {signatureOrders.length > 0 && <s-section heading="Signature Day T-shirts">
+        {signatureOrders.map((order) => {
             const design = designs[order.designId];
             return <div key={`${order.orderName}:${order.designId}`} style={{padding: 16, border: "1px solid #ddd", marginBottom: 12}}>
               <strong>{order.orderName} · {order.productTitle}</strong>
@@ -951,7 +954,7 @@ export default function PrintFilesPage() {
               </> : <p>{!design ? "Saved print files not found." : "Files appear after payment."}</p>}
             </div>;
           })}
-      </s-section>
+      </s-section>}
       <s-section heading="Personalised orders">
         <s-paragraph>
           Download a print-ready PNG or an editable layered PSD. PSD keeps full
