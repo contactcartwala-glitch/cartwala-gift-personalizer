@@ -10,12 +10,25 @@ export function googleReviewsConfigured(shop: string) {
     process.env.GOOGLE_REVIEWS_CLIENT_ID && process.env.GOOGLE_REVIEWS_CLIENT_SECRET &&
     process.env.GOOGLE_REVIEWS_REFRESH_TOKEN);
 }
-export async function googleReviewSnapshot(shop: string) {
+export function reviewBranches(shop: string) {
+  const primary = process.env.GOOGLE_REVIEWS_LOCATION || "";
+  const ids = process.env.GOOGLE_REVIEWS_BRANCH_IDS?.split(",") || [];
+  if (!googleReviewsConfigured(shop) || ids.length !== 3 || new Set(ids).size !== 3 ||
+      ids.some(id => !/^\d+$/.test(id)) || !primary.endsWith("/" + ids[0])) return ["Main"];
+  return ["Bheemaram", "Santosh Nagar", "KU 1st Gate"];
+}
+function branchKey(shop: string, index: number) {
+  if (!Number.isInteger(index) || index < 0 || index >= reviewBranches(shop).length) throw new Error("Invalid branch");
+  return index === 0 ? shop : shop + ":" + process.env.GOOGLE_REVIEWS_BRANCH_IDS!.split(",")[index];
+}
+export async function googleReviewSnapshot(store: string, index = 0) {
+  const shop = branchKey(store, index);
   await prisma.googleReviewSnapshot.deleteMany({ where: { fetchedAt: { lt: new Date(Date.now() - 24 * HOUR) } } });
   return prisma.googleReviewSnapshot.findUnique({ where: { shop } });
 }
-export async function syncGoogleReviews(shop: string): Promise<GoogleReviewPayload> {
-  if (!googleReviewsConfigured(shop)) throw new Error("Connect the shop owner's approved Google Business Profile project first.");
+export async function syncGoogleReviews(store: string, index = 0): Promise<GoogleReviewPayload> {
+  const shop = branchKey(store, index);
+  if (!googleReviewsConfigured(store)) throw new Error("Connect the shop owner's approved Google Business Profile project first.");
   const existing = inFlight.get(shop);
   if (existing) return existing;
   const work = (async () => {
@@ -29,7 +42,9 @@ export async function syncGoogleReviews(shop: string): Promise<GoogleReviewPaylo
     if (!response.ok) throw new Error("Google sign-in needs to be reconnected.");
     const token = await response.json() as { access_token?: string };
     if (!token.access_token) throw new Error("Google did not return an access token.");
-    const payload = await fetchGoogleReviews(process.env.GOOGLE_REVIEWS_LOCATION!, token.access_token);
+    const primary = process.env.GOOGLE_REVIEWS_LOCATION!;
+    const location = index === 0 ? primary : primary.replace(/\d+$/, process.env.GOOGLE_REVIEWS_BRANCH_IDS!.split(",")[index]);
+    const payload = await fetchGoogleReviews(location, token.access_token);
     const data = { payload: JSON.parse(JSON.stringify(payload)), fetchedAt: new Date() };
     await prisma.googleReviewSnapshot.upsert({ where: { shop }, create: { shop, ...data }, update: data });
     return payload;
@@ -37,13 +52,14 @@ export async function syncGoogleReviews(shop: string): Promise<GoogleReviewPaylo
   inFlight.set(shop, work);
   try { return await work; } finally { inFlight.delete(shop); }
 }
-export async function storefrontGoogleReviews(shop: string) {
+export async function storefrontGoogleReviews(shop: string, index = 0) {
+  const key = branchKey(shop, index);
   if (!googleReviewsConfigured(shop)) return null;
-  const snapshot = await googleReviewSnapshot(shop);
+  const snapshot = await googleReviewSnapshot(shop, index);
   if (snapshot && Date.now() - snapshot.fetchedAt.getTime() < HOUR) return snapshot.payload;
-  if ((retryAfter.get(shop) || 0) <= Date.now()) {
-    retryAfter.set(shop, Date.now() + 5 * 60 * 1000);
-    try { return await syncGoogleReviews(shop); } catch { /* Retry later; never expose credentials or Google errors publicly. */ }
+  if ((retryAfter.get(key) || 0) <= Date.now()) {
+    retryAfter.set(key, Date.now() + 5 * 60 * 1000);
+    try { return await syncGoogleReviews(shop, index); } catch { /* Retry later; never expose credentials or Google errors publicly. */ }
   }
   return snapshot?.payload ?? null;
 }
